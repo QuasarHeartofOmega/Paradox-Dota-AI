@@ -1,0 +1,22 @@
+# OS junk
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editors / IDE
+.vscode/
+.idea/
+*.swp
+*~
+
+# Archives — code lives unpacked in bots/, don't commit bundles again
+*.7z
+*.zip
+*.rar
+*.tar
+*.tar.gz
+
+# Logs and backups
+*.log
+*.tmp
+*.bak

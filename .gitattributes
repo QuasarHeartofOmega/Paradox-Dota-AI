@@ -1,0 +1,14 @@
+* text=auto
+
+*.lua text
+*.md  text
+*.sh  text eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+*.7z  binary
+*.zip binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
