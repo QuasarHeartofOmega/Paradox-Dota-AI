@@ -39,7 +39,7 @@
 
 ## ⚙️ Техническая часть и оптимизация
 
-**Стабильный FPS и чистый код.** Многие кастомные скрипты страдают от утечек памяти и тяжёлых циклов. Paradox-Dota-AI написан с упором на производительность:
+**Стабильный FPS и чистый код.** Многие кастомные скрипты страдают от утечек памяти и тяжёлых циклов. Paradox-Dota-AI написан с нуля с упором на производительность:
 
 - Оптимизированы вызовы API — минимизация лишних `FindUnitsInRadius` и тяжёлых проверок в каждом тике.
 - Отсутствуют утечки памяти при длительных матчах (60+ минут).
@@ -66,14 +66,6 @@
 
 ## 📥 Установка
 
-### Вариант 1 — Steam Workshop (оригинальный OHA)
-
-1. Подпишитесь на [Open Hyper AI в Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3246316298) и дождитесь загрузки.
-2. Запустите `Install-to-vscript/quick-install-oha.bat` (Windows) или соответствующий `.sh` (macOS/Linux) из папки Workshop — подробности в [Install-to-vscript/README.md](bots/Install-to-vscript/README.md).
-3. Создайте **Custom Lobby**, сервер — **Local Host**. Установленные боты имеют суффикс **«.OHA»** в имени.
-
-### Вариант 2 — вручную из этого репозитория
-
 1. Клонируйте репозиторий (или скачайте ZIP):
    ```bash
    git clone https://github.com/QuasarHeartofOmega/Paradox-Dota-AI.git
@@ -89,7 +81,7 @@
    ln -s /path/to/Paradox-Dota-AI/bots ~/.steam/steam/steamapps/common/dota\ 2\ beta/game/dota/scripts/vscripts/bots
    ```
    Если папка `bots` уже существует — переименуйте или удалите её перед созданием ссылки.
-3. Создайте **Custom Lobby** с сервером **Local Host** и запустите игру.
+3. Создайте **Custom Lobby** с сервером **Local Host** и запустите игру. Установленные боты имеют суффикс **«.Paradox»** в имени.
 
 <a id="chat"></a>
 
@@ -103,7 +95,7 @@
 | `!ban HERO` | Забанить героя |
 | `!sp XX` | Язык ботов: `en`, `zh`, `ru`, `ja` |
 
-Используйте [внутренние имена героев](https://github.com/forest0xia/dota2bot-OpenHyperAI/discussions/71), если короткие имена совпадают. Пакетные команды работают: `!pick io; !ban sniper`.
+Если короткие имена героев совпадают, используйте внутренние имена (`npc_dota_hero_...`). Пакетные команды работают: `!pick io; !ban sniper`.
 
 <a id="custom"></a>
 
@@ -113,9 +105,9 @@
 | --- | --- |
 | Общие настройки (пики, баны, имена, роли, язык) | [bots/Customize/general.lua](bots/Customize/general.lua) |
 | Настройки конкретного героя (предметы, скиллы) | [bots/Customize/hero/](bots/Customize/hero/) |
-| Сложность FretBots | [bots/FretBots/SettingsDefault.lua](bots/FretBots/SettingsDefault.lua) |
+| Динамическая сложность | [bots/FretBots/SettingsDefault.lua](bots/FretBots/SettingsDefault.lua) |
 
-Чтобы настройки не затирались обновлениями Workshop, скопируйте папку `Customize` в `<Steam>/steamapps/common/dota 2 beta/game/dota/scripts/vscripts/game/Customize` и правьте её там.
+Чтобы настройки не затирались обновлениями, скопируйте папку `Customize` в `<Steam>/steamapps/common/dota 2 beta/game/dota/scripts/vscripts/game/Customize` и правьте её там.
 
 <a id="structure"></a>
 
@@ -137,17 +129,12 @@ bots/                            Всё содержимое папки vscripts
 ├── FretBots/                    Динамическая сложность, нейтралки, события, озвучка
 ├── Buff/                        Бонусы опыта/золота (см. Buff/README.md)
 ├── Customize/                   Пользовательские настройки
-├── Install-to-vscript/          Скрипты быстрой установки из Workshop
 ├── ts_libs/                     Вспомогательные библиотеки (json, http, enums)
 └── disabled/                    Отключённые mode-скрипты (см. disabled/README.md)
 ```
 
-Три mode-скрипта, которые автор держит выключенными, лежат в [bots/disabled/](bots/disabled/) — как их включить, описано в README этой папки.
+Три mode-скрипта, которые мы держим выключенными, лежат в [bots/disabled/](bots/disabled/) — как их включить, описано в README этой папки.
 
-## 📄 Лицензия и благодарности
+## 📄 Лицензия
 
-- Оригинальный проект: [forest0xia/dota2bot-OpenHyperAI](https://github.com/forest0xia/dota2bot-OpenHyperAI) © 2024 Mingyou Xia, лицензия **MIT** (см. [LICENSE](LICENSE))
-- Версия скриптов: **0.7.41** (патч 7.41), режим FretBots: **0.7.39**
-- [Steam Workshop OHA](https://steamcommunity.com/sharedfiles/filedetails/?id=3246316298) и [гайды/обсуждения](https://github.com/forest0xia/dota2bot-OpenHyperAI/discussions)
-
-Этот форк распространяется под той же лицензией MIT с сохранением оригинального копирайта.
+Проект распространяется под лицензией **MIT** — полный текст в файле [LICENSE](LICENSE).
