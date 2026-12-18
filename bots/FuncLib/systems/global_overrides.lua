@@ -11,4 +11,14 @@ local Px_OQUAL=CDOTA_Bot_Script.ActionQueue_UseAbilityOnLocation
 if Px_OQUAL then function CDOTA_Bot_Script:ActionQueue_UseAbilityOnLocation(av,loc)return Px_OQUAL(self,av,PxH.AimOffset(self,loc,av and av:GetCastRange() or 600))end end
 local Px_OADJ=GetAdjustedDesireValue
 function GetAdjustedDesireValue(w)local v=Px_OADJ(w);if w>0 and w<1 then v=v*(0.55+0.45*PxD.SkillFactor())end;return v end
+-- Paradox chat router hook (original Paradox code)
+local Px_InstallChatCallback=InstallChatCallback
+if Px_InstallChatCallback then
+function InstallChatCallback(fn)
+return Px_InstallChatCallback(function(msg)
+pcall(function() require(GetScriptDirectory()..'/ParadoxCore/Router').OnChat(msg) end)
+if fn then fn(msg) end
+end)
+end
+end
 local b1={orig_GetTeamPlayers=D,GetTeamPlayers=GetTeamPlayers}return b1
