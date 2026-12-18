@@ -106,13 +106,19 @@ Customize.Force_Group_Push_Level = 1
 
 -- Set how frequently you want the bots to push. 
 -- 1 is default, bot may choose to farm more in game. 2 is balanced for push vs farm. 3 is almost no farm, all push.
-Customize.Push_Frequency = 1
+Customize.Push_Frequency = 2
 
 -- Paradox fair-play settings. No artificial gold/XP/stat bonuses are applied to bots.
 -- Difficulty is taken from the game lobby (GetGameDifficulty), not from a custom preset.
 Customize.Paradox = {
     Humanize = true,
     KeywordChat = true,
+    Speech = true,          -- personality/kindness-tiered speech
+    AllowProfanity = true,  -- profanity in bot trash talk (scaled by kindness)
+    Comms = true,           -- gank requests + TP response
+    Coach = true,           -- !coach hints
+    Jungle = true,          -- one bot per jungle camp
+    Lotus = true,           -- collect healing lotuses
 }
 
 Customize.ThinkLess = 1;
