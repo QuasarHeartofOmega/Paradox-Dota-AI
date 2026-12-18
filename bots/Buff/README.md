@@ -1,15 +1,22 @@
-This script is insprired by Fretbots. It runs in conjuction with the bot script. When playing with AP, bots are typically underfarmed and (underleveled), due to their tendency to roam and not really farm much.
-So, I made this to increase their GPM and XPM accordingly based on their role (cores only). I only care about increasing their GPM and XPM, hence I'm not using Fretbots.
+[Русский](README.md) | [English](README.en.md)
 
-I also added a functionality for bots to get neutral items. It is random for now.
+# Buff — опциональный режим GPM/XPM
 
-# To Use (for anyone randomly finding this)
+Этот скрипт вдохновлён **Fretbots** и работает совместно с основным скриптом ботов. В режиме All Pick боты обычно недобирают золото и опыт (склонны роамить и мало фармить).
 
-1. Launch DotA 2 with console enabled.
-2. For local host only, so Create a Lobby. Make sure that `Enable Cheats` is checked.
-3. After the map finished loading, open the console, and type: `sv_cheats 1` then `script_reload_code bots/Buff/buff`.
-4. The script is now running (The last command should only be run once).
+Buff повышает их GPM и XPM в соответствии с ролью (**только коры**). Автору важны только GPM/XPM, поэтому используется не полный Fretbots, а этот лёгкий режим.
 
-It can be used with other bot scripts, just change some stuff accordingly, to suit whichever script. Or use fretbots.
+Также добавлена выдача ботам нейтральных предметов — пока случайным образом.
 
-It would've been nice to call this within the bot script, but I don't think it is possible.
+## Как использовать
+
+1. Запустите Dota 2 с включённой консолью.
+2. Режим работает **только в Local Host**: создайте лобби и отметьте **Enable Cheats**.
+3. После загрузки карты откройте консоль и введите: `sv_cheats 1`, затем `script_reload_code bots/Buff/buff`.
+4. Скрипт запущен (последнюю команду нужно выполнить **один раз**).
+
+Можно использовать и с другими скриптами ботов — адаптируйте настройки под нужный скрипт. Либо используйте Fretbots.
+
+Вызывать этот режим напрямую из скрипта ботов, к сожалению, нельзя — поэтому запуск ручной.
+
+> ⚠️ Это честный бонус-режим (требует `sv_cheats`): он намеренно усиливает ботов. Базовый скрипт Paradox-Dota-AI без Buff/FretBots никаких бонусов не даёт.
