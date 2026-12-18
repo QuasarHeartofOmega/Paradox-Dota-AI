@@ -54,7 +54,7 @@ pcall(function()
 local PxPush=require(GetScriptDirectory()..'/FuncLib/systems/push')
 local PxMacro=require(GetScriptDirectory()..'/ParadoxCore/Macro')
 local Px_OGPD=PxPush.GetPushDesire
-if Px_OGPD then PxPush.GetPushDesire=function(bot,lane)local v=Px_OGPD(bot,lane);if type(v)=='number' and v>0 then return math.min(v*PxMacro.PushBoost(),0.95) end;return v end end
+if Px_OGPD then PxPush.GetPushDesire=function(bot,lane)local v=Px_OGPD(bot,lane);local okS,SS=pcall(require,GetScriptDirectory()..'/FuncLib/systems/six_slots');local six=okS and SS and SS.IsSixSlotted(bot);if type(v)=='number' then if v>0 then v=math.min(v*PxMacro.PushBoost(),0.95) end;if six and DotaTime()>20*60 then local cnt=0;for _,al in ipairs(GetUnitList(UNIT_LIST_ALLIED_HEROES))do if al~=bot and al:IsAlive()then local md=al:GetActiveMode();if (md==BOT_MODE_PUSH_TOWER_TOP and lane==LANE_TOP)or(md==BOT_MODE_PUSH_TOWER_MID and lane==LANE_MID)or(md==BOT_MODE_PUSH_TOWER_BOT and lane==LANE_BOT)then cnt=cnt+1 end end end;v=math.max(v,cnt>=2 and 0.3 or 0.5)end end;return v end end
 end)
 pcall(function()
 local PxSite=require(GetScriptDirectory()..'/FuncLib/data/site')

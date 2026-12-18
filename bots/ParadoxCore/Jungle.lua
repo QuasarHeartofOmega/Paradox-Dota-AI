@@ -9,7 +9,7 @@ local function key(camp)
 end
 function J.Prune()
     local now=DotaTime(); local keep={}
-    for k,v in pairs(claims) do if now-v.time<20 then keep[k]=v end end
+    for k,v in pairs(claims) do if now-v.time<12 then keep[k]=v end end
     claims=keep
 end
 function J.Filter(bot,camps)
@@ -18,9 +18,8 @@ function J.Filter(bot,camps)
     local id=bot:GetPlayerID(); local out={}
     for _,c in ipairs(camps) do
         local k=key(c); local cl=k and claims[k]
-        if cl==nil or cl.id==id or DotaTime()-cl.time>=20 then out[#out+1]=c end
+        if cl==nil or cl.id==id or DotaTime()-cl.time>=12 then out[#out+1]=c end
     end
-    if #out==0 then return camps end
     return out
 end
 function J.Claim(bot,camp)

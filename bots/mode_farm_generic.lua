@@ -863,7 +863,7 @@ function Think()
             end
         end
         
-        if allyFarming and distanceToCamp > 400 then
+        if allyFarming and distanceToCamp > 200 then
             g.Role['availableCampTable'], preferredCamp = g.Site.UpdateAvailableCamp(e, preferredCamp, g.Role['availableCampTable'])
             nearbyCreeps = g.Role['availableCampTable']
             preferredCamp = g.Site.GetClosestNeutralSpwan(e, nearbyCreeps)

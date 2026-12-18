@@ -51,17 +51,55 @@ local function weakest(en)
     return best
 end
 
-function a.MinionThink(K) end -- Cosmic Horrors are uncontrollable
+function a.MinionThink(K)
+    -- Control illusions (e.g. from an illusion rune) instead of leaving them AFK.
+    if c.IsValidUnit(K) then
+        if K:IsIllusion() then K.isIllusion=true end
+        local okM,Min=pcall(require,GetScriptDirectory()..'/FuncLib/hero/minion')
+        if okM and Min and Min.IllusionThink then Min.IllusionThink(K) end
+    end
+end
+
+-- Target valuation: the Madness payoff is biggest on a strong carry, so prioritise
+-- high-value cores and targets already carrying Madness stacks.
+local function valueOf(e)
+    if e==nil then return 0 end
+    local ok,nw=pcall(function() return e:GetNetWorth() end)
+    local okl,lv=pcall(function() return e:GetLevel() end)
+    local v=(ok and nw or 0)+(okl and lv or 1)*250
+    local okc,ic=pcall(function() return c.IsCore(e) end)
+    if okc and ic then v=v+3000 end
+    return v
+end
+local MAD={"modifier_bex_madness","modifier_bex_madness_stacks","modifier_bex_madness_counter","modifier_bex_cosmic_horrors"}
+local function madnessStacks(e)
+    local best=0
+    for _,m in ipairs(MAD) do
+        local ok,n=pcall(function() return e:GetModifierStackCount(m) end)
+        if ok and type(n)=="number" and n>best then best=n end
+    end
+    return best
+end
+local function priorityTarget(en)
+    local best,score=nil,-1
+    for _,e in ipairs(en) do
+        if c.IsValidHero(e) and e:IsAlive() and not e:IsIllusion() then
+            local sc=valueOf(e)+madnessStacks(e)*1500
+            if sc>score then score=sc; best=e end
+        end
+    end
+    return best
+end
 
 function a.SkillsComplement()
     if b==nil or not b:IsAlive() then return end
 
-    -- While rolling (The Howling Mass): steer INTO enemies (engage) or to fountain (escape).
+    -- While rolling (The Howling Mass): steer INTO the priority carry (engage) or to fountain (escape).
     if DotaTime()<rollUntil then
         if rollIntent=="escape" then
             b:Action_MoveToLocation(c.GetTeamFountain())
         else
-            local t=weakest(enemiesNear(1800))
+            local t=priorityTarget(enemiesNear(2000))
             if t then b:Action_MoveToLocation(t:GetExtrapolatedLocation(0.25))
             else b:Action_MoveToLocation(c.GetTeamFountain()) end
         end
@@ -72,24 +110,27 @@ function a.SkillsComplement()
     if c.CanNotUseAbility(b) then return end
     local hp=c.GetHP(b)
     local en=enemiesNear(1400)
-    local target=weakest(en)
+    local target=priorityTarget(en)
     local Q=AB("bex_cosmic_horrors")
     local W=AB("bex_eldritch_grasp")
     local E=AB("bex_shriek")
     local R=AB("bex_howling_mass")
 
     -- 1) Defensive ult: low HP + enemy near -> barrier + roll AWAY to fountain.
-    if ready(R) and hp<0.45 and #en>=1 then
+    if ready(R) and hp<0.4 and #en>=1 then
         rollUntil=DotaTime()+9; rollIntent="escape"
         c.SetQueuePtToINT(b,true) b:ActionQueue_UseAbility(R) return
     end
-    -- 2) Engage ult: 2+ enemies close -> roll INTO them.
-    if ready(R) and #en>=2 and hp>0.4 then
-        rollUntil=DotaTime()+9; rollIntent="engage"
-        c.SetQueuePtToINT(b,true) b:ActionQueue_UseAbility(R) return
+    -- 2) Engage ult: roll INTO the enemy carry/core (Madness payoff is biggest on a strong target).
+    if ready(R) and hp>0.45 then
+        local core=priorityTarget(en)
+        if core~=nil and (#en>=2 or core:GetLevel()>=12) then
+            rollUntil=DotaTime()+9; rollIntent="engage"
+            c.SetQueuePtToINT(b,true) b:ActionQueue_UseAbility(R) return
+        end
     end
     if target==nil then return end
-    -- 3) Q root+damage+Madness on an enemy HERO in range.
+    -- 3) Q root+damage+Madness on the priority enemy HERO in range.
     if ready(Q) then
         local r=Q:GetCastRange()+150
         if c.IsInRange(target,b,r) then
@@ -98,16 +139,17 @@ function a.SkillsComplement()
             return
         end
     end
-    -- 4) W grasp: pull enemies near an ally (or self) that is close to enemies.
-    if ready(W) then
+    -- 4) W grasp: ONLY when enemies are actually inside the grasp area (never waste mana on empty space).
+    if ready(W) and #en>=1 then
+        local wr=W:GetCastRange()+100
         local pick=nil
-        for _,al in ipairs(alliesNear(W:GetCastRange()+100)) do
-            if c.IsValid(al) and not al:IsIllusion() and #(c.GetNearbyHeroes(al,500,true,BOT_MODE_NONE) or {})>=1 then
+        for _,al in ipairs(alliesNear(wr)) do
+            if c.IsValid(al) and not al:IsIllusion() and #(c.GetNearbyHeroes(al,450,true,BOT_MODE_NONE) or {})>=1 then
                 pick=al break
             end
         end
-        if pick==nil and #en>=1 then pick=b end
-        if pick~=nil then
+        if pick==nil and #(c.GetNearbyHeroes(b,550,true,BOT_MODE_NONE) or {})>=1 then pick=b end
+        if pick~=nil and c.IsInRange(pick,b,wr) then
             c.SetQueuePtToINT(b,true) b:ActionQueue_UseAbilityOnEntity(W,pick) return
         end
     end
@@ -120,7 +162,28 @@ function a.SkillsComplement()
             return
         end
     end
-    -- 6) Fallback: cast Q on an enemy hero whenever castable (guarantees she uses spells).
+    -- 6) Aghanim/Shard-granted active abilities: press any other castable active when an enemy is in range.
+    if #en>=1 then
+        for slot=0,5 do
+            local ab=b:GetAbilityInSlot(slot)
+            if ab~=nil and not ab:IsNull() and ab:IsTrained() and ab:IsFullyCastable() and not ab:IsHidden()
+               and not ab:IsPassive() and not ab:IsTalent() and not ab:IsToggle() then
+                local nm=ab:GetName()
+                if nm~="bex_cosmic_horrors" and nm~="bex_eldritch_grasp" and nm~="bex_shriek" and nm~="bex_howling_mass"
+                   and nm~="generic_hidden" and not string.find(nm,"attribute_bonus") then
+                    local r=ab:GetCastRange()
+                    if r==0 then
+                        c.SetQueuePtToINT(b,true) b:ActionQueue_UseAbility(ab) return
+                    elseif c.IsInRange(target,b,r+150) then
+                        c.SetQueuePtToINT(b,true)
+                        b:ActionQueue_UseAbilityOnLocation(ab,target:GetExtrapolatedLocation(ab:GetCastPoint()))
+                        return
+                    end
+                end
+            end
+        end
+    end
+    -- 7) Fallback: cast Q on the priority enemy hero whenever castable.
     if ready(Q) and c.IsInRange(target,b,Q:GetCastRange()+200) then
         c.SetQueuePtToINT(b,true) b:ActionQueue_UseAbilityOnLocation(Q,target:GetLocation()) return
     end
