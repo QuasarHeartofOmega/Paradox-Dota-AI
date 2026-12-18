@@ -94,3 +94,4 @@ Fu.GetHP(bot)
 | `Fu.Customize` | `systems/custom_loader.lua` |
 
 > Числа функций измерены подсчётом определений `function <module>.<Name>` в исходниках (аудит v0.1.0).
+> v0.1.0: `global_overrides.lua` содержит fair-play хуки Paradox (задержка реакции, промахи, масштабирование сложности через `ParadoxCore/Difficulty`). Искусственные бонусы и GPT-чат удалены.

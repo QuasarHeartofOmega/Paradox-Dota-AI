@@ -94,3 +94,4 @@ Fu.GetHP(bot)
 | `Fu.Customize` | `systems/custom_loader.lua` |
 
 > Function counts measured by counting `function <module>.<Name>` definitions in the sources (v0.1.0 audit).
+> v0.1.0: `global_overrides.lua` includes Paradox fair-play hooks (reaction delay, aim jitter, difficulty scaling via `ParadoxCore/Difficulty`). Artificial bonuses and GPT chat were removed.
