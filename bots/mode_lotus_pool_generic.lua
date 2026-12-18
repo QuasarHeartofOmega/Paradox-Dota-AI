@@ -24,6 +24,8 @@ local function findLotus()
 end
 function GetDesire()
     if DotaTime()<=0 then return 0 end
+    local okc,c=pcall(require,GetScriptDirectory()..'/Customize/general')
+    if okc and c and c.Paradox and c.Paradox.Enabled==false then return 0 end
     if ShouldSkipBotThink(bot) then return 0 end
     if Fu.IsInTeamFight(bot,1200) then return 0 end
     local hp=Fu.GetHP(bot); local mp=Fu.GetMP(bot)

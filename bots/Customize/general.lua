@@ -111,6 +111,7 @@ Customize.Push_Frequency = 2
 -- Paradox fair-play settings. No artificial gold/XP/stat bonuses are applied to bots.
 -- Difficulty is taken from the game lobby (GetGameDifficulty), not from a custom preset.
 Customize.Paradox = {
+    Enabled = true,   -- master kill-switch: set false to disable all Paradox AI hooks (debug/isolation)
     Humanize = true,
     KeywordChat = true,
     Speech = true,          -- personality/kindness-tiered speech
