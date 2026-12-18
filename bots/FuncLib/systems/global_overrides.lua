@@ -11,14 +11,19 @@ local Px_OQUAL=CDOTA_Bot_Script.ActionQueue_UseAbilityOnLocation
 if Px_OQUAL then function CDOTA_Bot_Script:ActionQueue_UseAbilityOnLocation(av,loc)return Px_OQUAL(self,av,PxH.AimOffset(self,loc,av and av:GetCastRange() or 600))end end
 local Px_OADJ=GetAdjustedDesireValue
 function GetAdjustedDesireValue(w)local v=Px_OADJ(w);if w>0 and w<1 then v=v*(0.55+0.45*PxD.SkillFactor())end;return v end
--- Paradox chat router hook (original Paradox code)
-local Px_InstallChatCallback=InstallChatCallback
-if Px_InstallChatCallback then
-function InstallChatCallback(fn)
-return Px_InstallChatCallback(function(msg)
-pcall(function() require(GetScriptDirectory()..'/ParadoxCore/Router').OnChat(msg) end)
-if fn then fn(msg) end
+-- Paradox coordinator + jungle + macro hooks (original Paradox code)
+local Px_Think=require(GetScriptDirectory()..'/ParadoxCore/Think')
+local Px_OSSBT=ShouldSkipBotThink
+function ShouldSkipBotThink(bot)pcall(function() Px_Think.Run(bot) end);return Px_OSSBT(bot)end
+local Px_Macro=require(GetScriptDirectory()..'/ParadoxCore/Macro')
+local Px_OADJ2=GetAdjustedDesireValue
+function GetAdjustedDesireValue(w)local v=Px_OADJ2(w);if w>0 and w<1 then v=v*Px_Macro.Factor() end;return v end
+pcall(function()
+local PxSite=require(GetScriptDirectory()..'/FuncLib/data/site')
+local PxJ=require(GetScriptDirectory()..'/ParadoxCore/Jungle')
+local Px_OGCNS=PxSite.GetClosestNeutralSpwan
+if Px_OGCNS then
+PxSite.GetClosestNeutralSpwan=function(bot,camps)local f=PxJ.Filter(bot,camps);local c=Px_OGCNS(bot,f);if c then PxJ.Claim(bot,c) end;return c end
+end
 end)
-end
-end
 local b1={orig_GetTeamPlayers=D,GetTeamPlayers=GetTeamPlayers}return b1
