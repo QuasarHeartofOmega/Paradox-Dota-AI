@@ -26,4 +26,14 @@ if Px_OGCNS then
 PxSite.GetClosestNeutralSpwan=function(bot,camps)local f=PxJ.Filter(bot,camps);local c=Px_OGCNS(bot,f);if c then PxJ.Claim(bot,c) end;return c end
 end
 end)
+-- Paradox chat router hook (original Paradox code)
+local Px_InstallChatCallback=InstallChatCallback
+if Px_InstallChatCallback then
+function InstallChatCallback(fn)
+return Px_InstallChatCallback(function(msg)
+pcall(function() require(GetScriptDirectory()..'/ParadoxCore/Router').OnChat(msg) end)
+if fn then fn(msg) end
+end)
+end
+end
 local b1={orig_GetTeamPlayers=D,GetTeamPlayers=GetTeamPlayers}return b1
