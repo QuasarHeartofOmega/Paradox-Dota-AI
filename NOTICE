@@ -1,0 +1,33 @@
+Paradox-Dota-AI — NOTICE / Attribution
+=======================================
+
+This project is a rebranded, substantially reworked fork that builds on open
+community Dota 2 bot scripts. We gratefully credit the original authors whose
+work we used as a foundation and example:
+
+  * BeginnerAI — early open bot-script foundations.
+  * Fretbots — the legacy "enhanced mode" framework lineage (timers, utilities,
+    voiceover patterns and the matchup-data layout).
+  * ryndrb@ and other community contributors (credited in the original Buff README).
+  * The open community bot-script ecosystem — FuncLib / BotsLib / mode_* architecture.
+  * Valve Corporation — Dota 2, the bot scripting API, and the official Bex & Bogg
+    hero data (https://www.dota2.com/bex ; datafeed hero_id 150).
+
+Original Paradox code (written from scratch for this project):
+  * bots/ParadoxCore/Difficulty.lua  — lobby-difficulty integration (GetGameDifficulty).
+  * bots/ParadoxCore/Humanize.lua    — reaction delay, aim jitter/misses, mistakes.
+  * bots/ParadoxCore/KeywordChat.lua — multilingual keyword chat (no HTTP).
+  * bots/ParadoxCore/Settings.lua, bots/ParadoxCore/ParadoxCore.lua.
+  * bots/BotsLib/hero_bex.lua        — Bex & Bogg bot build & ability logic.
+  * Fair-play hooks in global_overrides.lua, mode_ward_generic.lua,
+    mode_retreat_generic.lua, FuncLib/systems/chat.lua.
+
+REMOVED in this rework:
+  * The artificial-bonus framework (GPM/XPM multipliers, death bonuses, starting-gold
+    bonuses, artificial neutral-item grants, custom difficulty presets/voting).
+  * The external ChatGPT chat backend (chatgpt-with-dota2bot.onrender.com) and all
+    related HTTP/telemetry code. Bots now play under real-game conditions.
+
+Upstream license notices are preserved. The original Paradox additions are released
+under the MIT License (see LICENSE). Dota 2 is a trademark of Valve Corporation;
+this project is not affiliated with or endorsed by Valve.
