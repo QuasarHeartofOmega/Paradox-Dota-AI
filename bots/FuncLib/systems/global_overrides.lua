@@ -36,4 +36,13 @@ if fn then fn(msg) end
 end)
 end
 end
+-- Paradox push-desire boost (original Paradox code)
+pcall(function()
+local PxPush=require(GetScriptDirectory()..'/FuncLib/systems/push')
+local PxMacro=require(GetScriptDirectory()..'/ParadoxCore/Macro')
+local Px_OGPD=PxPush.GetPushDesire
+if Px_OGPD then
+PxPush.GetPushDesire=function(bot,lane)local v=Px_OGPD(bot,lane);if type(v)=='number' and v>0 then return math.min(v*PxMacro.PushBoost(),0.95) end;return v end
+end
+end)
 local b1={orig_GetTeamPlayers=D,GetTeamPlayers=GetTeamPlayers}return b1

@@ -21,7 +21,7 @@ function D.HumanFactor()
     if d == EASY then return 0.85 end
     if d == MEDIUM then return 0.55 end
     if d == HARD then return 0.25 end
-    return 0.08
+    return 0.04
 end
 function D.SkillFactor()
     local d = D.Get()
