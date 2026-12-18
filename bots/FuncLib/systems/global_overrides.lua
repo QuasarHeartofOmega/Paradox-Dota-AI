@@ -30,7 +30,7 @@ end
 local Px_OADJ=GetAdjustedDesireValue
 function GetAdjustedDesireValue(w)
 local v=Px_OADJ(w)
-if w>0 and w<1 then
+if DotaTime()>0 and w>0 and w<1 then
 local okD,D=pcall(require,GetScriptDirectory()..'/ParadoxCore/Difficulty')
 local okM,M=pcall(require,GetScriptDirectory()..'/ParadoxCore/Macro')
 local sf=(okD and D and D.SkillFactor) and D.SkillFactor() or 1
@@ -57,8 +57,7 @@ if Px_OGCNS then PxSite.GetClosestNeutralSpwan=function(bot,camps)local f=PxJ.Fi
 end)
 end
 function ShouldSkipBotThink(bot)
-PxInit()
-pcall(function() require(GetScriptDirectory()..'/ParadoxCore/Think').Run(bot) end)
+if DotaTime()>0 then PxInit() pcall(function() require(GetScriptDirectory()..'/ParadoxCore/Think').Run(bot) end) end
 return Px_OSSBT(bot)
 end
 local Px_InstallChatCallback=InstallChatCallback

@@ -9,6 +9,7 @@ local last={}
 local lastComment={}
 function T.Run(bot)
     if bot==nil or not bot:IsAlive() then return end
+    if DotaTime()<=0 then return end
     local id=bot:GetPlayerID(); local now=DotaTime()
     if last[id] and now-last[id]<1.0 then return end
     last[id]=now

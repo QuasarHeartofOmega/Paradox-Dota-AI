@@ -23,6 +23,7 @@ local function findLotus()
     return best,bd
 end
 function GetDesire()
+    if DotaTime()<=0 then return 0 end
     if ShouldSkipBotThink(bot) then return 0 end
     if Fu.IsInTeamFight(bot,1200) then return 0 end
     local hp=Fu.GetHP(bot); local mp=Fu.GetMP(bot)
