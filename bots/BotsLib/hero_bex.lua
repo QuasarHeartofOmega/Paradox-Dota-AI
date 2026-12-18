@@ -1,6 +1,7 @@
--- BotsLib/hero_bex.lua : original Paradox code. Bex & Bogg (npc_dota_hero_bex).
--- FIX v2: lazy ability-by-name resolution; enemy-hero-only targeting (no empty camps);
--- defensive ult; Howling-Mass steering (roll INTO enemies / escape); no suicide blink.
+-- BotsLib/hero_bex.lua : original Paradox code.
+-- Bex & Bogg (npc_dota_hero_bex) : ranged INT disabler/initiator/support.
+-- Kit source: official Dota 2 datafeed (hero_id 150). Madness innate; Cosmic Horrors (Q),
+-- Eldritch Grasp (W), Shriek of Shuggoth (E), The Howling Mass (R).
 local a={}
 local b=GetBot()
 local c=require(GetScriptDirectory()..'/FuncLib/func_utils')
@@ -12,11 +13,11 @@ local j={{1,2,1,3,1,6,1,2,2,2,6,3,3,3,6}}
 local k=c.Skill.GetRandomBuild(j)
 local l=c.Skill.GetTalentBuild(i)
 local m={}
-m['pos_5']={"item_tango","item_double_branches","item_blood_grenade","item_magic_wand","item_arcane_boots","item_glimmer_cape","item_force_staff","item_aghanims_shard","item_ultimate_scepter","item_pipe","item_shivas_guard","item_octarine_core","item_refresher","item_ultimate_scepter_2","item_moon_shard"}
-m['pos_4']={"item_tango","item_double_branches","item_blood_grenade","item_magic_wand","item_arcane_boots","item_glimmer_cape","item_guardian_greaves","item_aghanims_shard","item_force_staff","item_ultimate_scepter","item_shivas_guard","item_octarine_core","item_ultimate_scepter_2","item_moon_shard"}
-m['pos_3']={"item_tango","item_double_branches","item_magic_wand","item_arcane_boots","item_pipe","item_crimson_guard","item_aghanims_shard","item_ultimate_scepter","item_shivas_guard","item_heart","item_octarine_core","item_refresher","item_ultimate_scepter_2","item_moon_shard"}
-m['pos_2']={"item_tango","item_double_branches","item_faerie_fire","item_null_talisman","item_arcane_boots","item_kaya","item_veil_of_discord","item_aghanims_shard","item_ultimate_scepter","item_kaya_and_sange","item_shivas_guard","item_sheepstick","item_octarine_core","item_refresher","item_ultimate_scepter_2","item_moon_shard"}
-m['pos_1']={"item_tango","item_double_branches","item_magic_wand","item_arcane_boots","item_maelstrom","item_kaya","item_aghanims_shard","item_ultimate_scepter","item_gungir","item_shivas_guard","item_octarine_core","item_refresher","item_ultimate_scepter_2","item_moon_shard"}
+m['pos_5']={"item_tango","item_double_branches","item_blood_grenade","item_magic_wand","item_arcane_boots","item_blink","item_glimmer_cape","item_force_staff","item_aghanims_shard","item_ultimate_scepter","item_pipe","item_shivas_guard","item_octarine_core","item_refresher","item_ultimate_scepter_2","item_moon_shard"}
+m['pos_4']={"item_tango","item_double_branches","item_blood_grenade","item_magic_wand","item_arcane_boots","item_blink","item_glimmer_cape","item_guardian_greaves","item_aghanims_shard","item_force_staff","item_ultimate_scepter","item_shivas_guard","item_octarine_core","item_ultimate_scepter_2","item_moon_shard"}
+m['pos_3']={"item_tango","item_double_branches","item_magic_wand","item_arcane_boots","item_blink","item_pipe","item_crimson_guard","item_aghanims_shard","item_ultimate_scepter","item_shivas_guard","item_heart","item_octarine_core","item_refresher","item_ultimate_scepter_2","item_moon_shard"}
+m['pos_2']={"item_tango","item_double_branches","item_faerie_fire","item_null_talisman","item_arcane_boots","item_blink","item_kaya","item_veil_of_discord","item_aghanims_shard","item_ultimate_scepter","item_kaya_and_sange","item_shivas_guard","item_sheepstick","item_octarine_core","item_refresher","item_ultimate_scepter_2","item_moon_shard"}
+m['pos_1']={"item_tango","item_double_branches","item_magic_wand","item_arcane_boots","item_blink","item_maelstrom","item_kaya","item_aghanims_shard","item_ultimate_scepter","item_gungir","item_shivas_guard","item_octarine_core","item_refresher","item_ultimate_scepter_2","item_moon_shard"}
 a['sBuyList']=m[h] or m['pos_5']
 a['sSellList']={"item_quelling_blade","item_magic_wand","item_glimmer_cape"}
 k,l,a['sBuyList'],a['sSellList']=c.SetUserHeroInit(k,l,a['sBuyList'],a['sSellList'])
