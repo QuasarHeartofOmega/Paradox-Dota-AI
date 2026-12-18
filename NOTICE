@@ -31,3 +31,14 @@ REMOVED in this rework:
 Upstream license notices are preserved. The original Paradox additions are released
 under the MIT License (see LICENSE). Dota 2 is a trademark of Valve Corporation;
 this project is not affiliated with or endorsed by Valve.
+
+Additional original Paradox modules (AI personality & coordination):
+  * bots/ParadoxCore/Persona.lua   — per-bot kindness 1..10.
+  * bots/ParadoxCore/Speech.lua    — tiered multilingual speech, profanity + detection.
+  * bots/ParadoxCore/Comms.lua     — gank requests, TP response, player-request listening.
+  * bots/ParadoxCore/Coach.lua     — !coach situation-aware hints.
+  * bots/ParadoxCore/Jungle.lua    — one-bot-per-camp claim registry.
+  * bots/ParadoxCore/Macro.lua     — difficulty/aggression tuning.
+  * bots/ParadoxCore/Think.lua     — per-bot coordinator.
+  * bots/ParadoxCore/Router.lua    — chat command routing.
+  * bots/mode_lotus_pool_generic.lua — healing-lotus collection mode.

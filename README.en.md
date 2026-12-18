@@ -45,6 +45,17 @@ Set via the **built-in Dota 2 lobby setting** (Bot Difficulty: Easy / Medium / H
 
 New hero `npc_dota_hero_bex` (ranged INT, disabler/initiator/support). Data from the official Dota 2 datafeed (hero_id 150). **Madness** mechanic: attacks/abilities build Madness; at 100 the enemy attacks an ally. Abilities: Cosmic Horrors (Q), Eldritch Grasp (W), Shriek of Shuggoth (E), The Howling Mass (R). Build & logic in `bots/BotsLib/hero_bex.lua`. Matchups in `matchups_data.lua` are kit-derived heuristics (not official winrate stats).
 
+## 🗣️ Personality & communication (new)
+
+- **Kindness level 1–10** — each bot gets a stable level (`ParadoxCore/Persona.lua`) driving its tone: 1–3 toxic/profane, 4–7 normal, 8–10 polite.
+- **Profanity + detection** — `ParadoxCore/Speech.lua`: lower kindness = more swearing; bots detect player profanity and respond accordingly. Disable via `Customize.Paradox.AllowProfanity=false` (and `Speech=false`).
+- **Speech matches actions** — bots subtly comment their own actions (farm, push, roshan, lotus, gank) by context and kindness.
+- **Team comms** — `ParadoxCore/Comms.lua`: bots **request ganks themselves** when they see a killable enemy; supports **TP to respond**. The team listens to player requests (`gank`, `help`, `!gank`).
+- **Hints** — `!coach` / `!hints` toggles coaching (`ParadoxCore/Coach.lua`): allied bots analyze the situation and tell you what you're doing wrong and what to do at the current stage (last hits, BKB, wards, Roshan, high ground).
+- **Jungle one-by-one** — `ParadoxCore/Jungle.lua`: a camp-claim registry so bots don't stack 4 on one camp.
+- **Lotuses** — `mode_lotus_pool_generic.lua`: bots collect healing lotuses at low HP/MP.
+- **Difficulty** — `ParadoxCore/Macro.lua`: Unfair bots are more aggressive/decisive; less group-roam, more push (`Push_Frequency=2`).
+
 ## ⚙️ Optimization
 
 - `GetNearby*` radius clamped to 1600 + visibility guards (`global_overrides.lua`). ✅
@@ -71,6 +82,8 @@ New hero `npc_dota_hero_bex` (ranged INT, disabler/initiator/support). Data from
 | `!pick HERO` | Pick a hero for a bot |
 | `!ban HERO` | Ban a hero |
 | `!sp XX` / `!speak XX` | Bot language: en, zh, ru, ja |
+| `!coach` / `!hints` | Toggle coach hints |
+| `!gank [lane]` | Request a gank (bots/supports respond with TP) |
 
 ## 🎛️ Customization
 
