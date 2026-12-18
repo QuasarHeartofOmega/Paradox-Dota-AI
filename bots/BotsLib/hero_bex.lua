@@ -1,11 +1,9 @@
--- BotsLib/hero_bex.lua : original Paradox code.
--- Bex & Bogg (npc_dota_hero_bex) : ranged INT disabler/initiator/support.
--- Kit source: official Dota 2 datafeed (hero_id 150). Madness innate; Cosmic Horrors (Q),
--- Eldritch Grasp (W), Shriek of Shuggoth (E), The Howling Mass (R).
+-- BotsLib/hero_bex.lua : original Paradox code. Bex & Bogg (npc_dota_hero_bex).
+-- FIX v2: lazy ability-by-name resolution; enemy-hero-only targeting (no empty camps);
+-- defensive ult; Howling-Mass steering (roll INTO enemies / escape); no suicide blink.
 local a={}
 local b=GetBot()
 local c=require(GetScriptDirectory()..'/FuncLib/func_utils')
-local d=require(GetScriptDirectory()..'/FuncLib/systems/ability_context')
 local f=c.Skill.GetTalentList(b)
 local g=c.Skill.GetAbilityList(b)
 local h=c.Item.GetRoleItemsBuyList(b)
@@ -15,94 +13,115 @@ local k=c.Skill.GetRandomBuild(j)
 local l=c.Skill.GetTalentBuild(i)
 local m={}
 m['pos_5']={"item_tango","item_double_branches","item_blood_grenade","item_magic_wand","item_arcane_boots","item_glimmer_cape","item_force_staff","item_aghanims_shard","item_ultimate_scepter","item_pipe","item_shivas_guard","item_octarine_core","item_refresher","item_ultimate_scepter_2","item_moon_shard"}
-m['pos_4']={"item_tango","item_double_branches","item_blood_grenade","item_magic_wand","item_arcane_boots","item_blink","item_glimmer_cape","item_guardian_greaves","item_aghanims_shard","item_force_staff","item_ultimate_scepter","item_shivas_guard","item_octarine_core","item_ultimate_scepter_2","item_moon_shard"}
-m['pos_3']={"item_tango","item_double_branches","item_magic_wand","item_arcane_boots","item_blink","item_pipe","item_crimson_guard","item_aghanims_shard","item_ultimate_scepter","item_shivas_guard","item_heart","item_octarine_core","item_refresher","item_ultimate_scepter_2","item_moon_shard"}
-m['pos_2']={"item_tango","item_double_branches","item_faerie_fire","item_null_talisman","item_arcane_boots","item_blink","item_kaya","item_veil_of_discord","item_aghanims_shard","item_ultimate_scepter","item_kaya_and_sange","item_shivas_guard","item_sheepstick","item_octarine_core","item_refresher","item_ultimate_scepter_2","item_moon_shard"}
-m['pos_1']={"item_tango","item_double_branches","item_magic_wand","item_arcane_boots","item_blink","item_maelstrom","item_kaya","item_aghanims_shard","item_ultimate_scepter","item_gungir","item_shivas_guard","item_octarine_core","item_refresher","item_ultimate_scepter_2","item_moon_shard"}
+m['pos_4']={"item_tango","item_double_branches","item_blood_grenade","item_magic_wand","item_arcane_boots","item_glimmer_cape","item_guardian_greaves","item_aghanims_shard","item_force_staff","item_ultimate_scepter","item_shivas_guard","item_octarine_core","item_ultimate_scepter_2","item_moon_shard"}
+m['pos_3']={"item_tango","item_double_branches","item_magic_wand","item_arcane_boots","item_pipe","item_crimson_guard","item_aghanims_shard","item_ultimate_scepter","item_shivas_guard","item_heart","item_octarine_core","item_refresher","item_ultimate_scepter_2","item_moon_shard"}
+m['pos_2']={"item_tango","item_double_branches","item_faerie_fire","item_null_talisman","item_arcane_boots","item_kaya","item_veil_of_discord","item_aghanims_shard","item_ultimate_scepter","item_kaya_and_sange","item_shivas_guard","item_sheepstick","item_octarine_core","item_refresher","item_ultimate_scepter_2","item_moon_shard"}
+m['pos_1']={"item_tango","item_double_branches","item_magic_wand","item_arcane_boots","item_maelstrom","item_kaya","item_aghanims_shard","item_ultimate_scepter","item_gungir","item_shivas_guard","item_octarine_core","item_refresher","item_ultimate_scepter_2","item_moon_shard"}
 a['sBuyList']=m[h] or m['pos_5']
 a['sSellList']={"item_quelling_blade","item_magic_wand","item_glimmer_cape"}
 k,l,a['sBuyList'],a['sSellList']=c.SetUserHeroInit(k,l,a['sBuyList'],a['sSellList'])
 a['sSkillList']=c.Skill.GetSkillList(g,k,f,l)
 a['bDeafaultAbility']=false
 a['bDeafaultItem']=true
-local n=SafeAbility(b:GetAbilityByName(g[1]),'sAbilityList[1]','bex') -- Cosmic Horrors
-local o=SafeAbility(b:GetAbilityByName(g[2]),'sAbilityList[2]','bex') -- Eldritch Grasp
-local p=SafeAbility(b:GetAbilityByName(g[3]),'sAbilityList[3]','bex') -- Shriek of Shuggoth
-local q=SafeAbility(b:GetAbilityByName(g[6]),'sAbilityList[6]','bex') -- The Howling Mass
-local I,F,H=0,1,{}
-function a.MinionThink(K) end -- Cosmic Horrors are uncontrollable per kit
-function a.SkillsComplement()
-    if c.CanNotUseAbility(b) or b:IsInvisible() then return end
-    local L=d.Build(b)
-    I=L.aetherRange; F=L.hp; H=L.enemies
-    local z,A=a.ConsiderR()
-    if z>0 then c.SetQueuePtToINT(b,true) b:ActionQueue_UseAbility(q) return end
-    local t,u=a.ConsiderQ()
-    if t>0 then c.SetQueuePtToINT(b,true) b:ActionQueue_UseAbilityOnLocation(n,u) return end
-    local v,w=a.ConsiderW()
-    if v>0 then c.SetQueuePtToINT(b,true) b:ActionQueue_UseAbilityOnEntity(o,w) return end
-    local x,y=a.ConsiderE()
-    if x>0 then c.SetQueuePtToINT(b,true) b:ActionQueue_UseAbilityOnLocation(p,y) return end
+
+-- Howling Mass roll state (steer while transformed).
+local rollUntil=0
+local rollIntent="engage"
+
+-- Resolve abilities BY NAME at cast time (robust to load order / facets / slots).
+local function AB(name)
+    local ok,ab=pcall(function() return b:GetAbilityByName(name) end)
+    if ok and ab~=nil and not ab:IsNull() then return ab end
+    return nil
 end
-function a.ConsiderR()
-    if not q:IsFullyCastable() then return BOT_ACTION_DESIRE_NONE,nil end
-    local Q=c.GetEnemyList(b,1200)
-    if c.IsGoingOnSomeone(b) and #Q>=2 then return BOT_ACTION_DESIRE_HIGH,b:GetLocation() end
-    if c.IsInTeamFight(b,1200) and #Q>=2 and F>0.4 then return BOT_ACTION_DESIRE_HIGH,b:GetLocation() end
-    if c.IsRetreating(b) and F<0.3 and #Q>=1 then return BOT_ACTION_DESIRE_LOW,b:GetLocation() end
-    return BOT_ACTION_DESIRE_NONE,nil
+local function ready(ab)
+    return ab~=nil and ab:IsTrained() and ab:IsFullyCastable() and not ab:IsHidden()
 end
-function a.ConsiderQ()
-    if not n:IsFullyCastable() then return BOT_ACTION_DESIRE_NONE,nil end
-    local M=n:GetCastRange()+50+I
-    local P=n:GetSpecialValueInt("aoe"); if P==0 then P=300 end
-    local N=n:GetCastPoint()
-    if c.IsInTeamFight(b,1200) then
-        local R=b:FindAoELocation(true,true,b:GetLocation(),M,P,0,0)
-        if R.count>=2 then return BOT_ACTION_DESIRE_HIGH,R.targetloc end
-    end
-    if c.IsGoingOnSomeone(b) then
-        local S=c.GetProperTarget(b)
-        if c.IsValidHero(S) and c.CanCastOnNonMagicImmune(S) and c.IsInRange(S,b,M+150) then
-            return BOT_ACTION_DESIRE_HIGH,S:GetExtrapolatedLocation(N)
+local function enemiesNear(r) return c.GetNearbyHeroes(b,r,true,BOT_MODE_NONE) or {} end
+local function alliesNear(r) return c.GetNearbyHeroes(b,r,false,BOT_MODE_NONE) or {} end
+local function weakest(en)
+    local best,hp=nil,1e9
+    for _,e in ipairs(en) do
+        if c.IsValidHero(e) and e:IsAlive() then
+            local hh=e:GetHealth()
+            if hh<hp then hp=hh; best=e end
         end
     end
-    return BOT_ACTION_DESIRE_NONE,nil
+    return best
 end
-function a.ConsiderW()
-    if not o:IsFullyCastable() then return BOT_ACTION_DESIRE_NONE,nil end
-    local M=o:GetCastRange()+50+I
-    local allies=c.GetNearbyHeroes(b,M,false,BOT_MODE_NONE) or {}
-    local best,bd=nil,1e9
-    for _,al in ipairs(allies) do
-        if c.IsValid(al) and not al:IsIllusion() then
-            local en=c.GetNearbyHeroes(al,500,true,BOT_MODE_NONE) or {}
-            if #en>=1 then
-                local dd=c.GetUnitToUnitDistance(b,al)
-                if dd<bd then bd=dd; best=al end
+
+function a.MinionThink(K) end -- Cosmic Horrors are uncontrollable
+
+function a.SkillsComplement()
+    if b==nil or not b:IsAlive() then return end
+
+    -- While rolling (The Howling Mass): steer INTO enemies (engage) or to fountain (escape).
+    if DotaTime()<rollUntil then
+        if rollIntent=="escape" then
+            b:Action_MoveToLocation(c.GetTeamFountain())
+        else
+            local t=weakest(enemiesNear(1800))
+            if t then b:Action_MoveToLocation(t:GetExtrapolatedLocation(0.25))
+            else b:Action_MoveToLocation(c.GetTeamFountain()) end
+        end
+        return
+    end
+
+    if b:IsInvisible() or b:IsChanneling() then return end
+    if c.CanNotUseAbility(b) then return end
+    local hp=c.GetHP(b)
+    local en=enemiesNear(1400)
+    local target=weakest(en)
+    local Q=AB("bex_cosmic_horrors")
+    local W=AB("bex_eldritch_grasp")
+    local E=AB("bex_shriek")
+    local R=AB("bex_howling_mass")
+
+    -- 1) Defensive ult: low HP + enemy near -> barrier + roll AWAY to fountain.
+    if ready(R) and hp<0.45 and #en>=1 then
+        rollUntil=DotaTime()+9; rollIntent="escape"
+        c.SetQueuePtToINT(b,true) b:ActionQueue_UseAbility(R) return
+    end
+    -- 2) Engage ult: 2+ enemies close -> roll INTO them.
+    if ready(R) and #en>=2 and hp>0.4 then
+        rollUntil=DotaTime()+9; rollIntent="engage"
+        c.SetQueuePtToINT(b,true) b:ActionQueue_UseAbility(R) return
+    end
+    if target==nil then return end
+    -- 3) Q root+damage+Madness on an enemy HERO in range.
+    if ready(Q) then
+        local r=Q:GetCastRange()+150
+        if c.IsInRange(target,b,r) then
+            c.SetQueuePtToINT(b,true)
+            b:ActionQueue_UseAbilityOnLocation(Q,target:GetExtrapolatedLocation(Q:GetCastPoint()))
+            return
+        end
+    end
+    -- 4) W grasp: pull enemies near an ally (or self) that is close to enemies.
+    if ready(W) then
+        local pick=nil
+        for _,al in ipairs(alliesNear(W:GetCastRange()+100)) do
+            if c.IsValid(al) and not al:IsIllusion() and #(c.GetNearbyHeroes(al,500,true,BOT_MODE_NONE) or {})>=1 then
+                pick=al break
             end
         end
-    end
-    if best~=nil then return BOT_ACTION_DESIRE_HIGH,best end
-    if #(c.GetNearbyHeroes(b,500,true,BOT_MODE_NONE) or {})>=1 then return BOT_ACTION_DESIRE_LOW,b end
-    return BOT_ACTION_DESIRE_NONE,nil
-end
-function a.ConsiderE()
-    if not p:IsFullyCastable() then return BOT_ACTION_DESIRE_NONE,nil end
-    if b:IsChanneling() or F<0.35 then return BOT_ACTION_DESIRE_NONE,nil end
-    local M=p:GetCastRange()+30+I
-    local P=p:GetSpecialValueInt("aoe"); if P==0 then P=400 end
-    local N=p:GetCastPoint()
-    if c.IsInTeamFight(b,1200) then
-        local R=b:FindAoELocation(true,true,b:GetLocation(),M,P/2,0,0)
-        if R.count>=2 then return BOT_ACTION_DESIRE_LOW,R.targetloc end
-    end
-    if c.IsGoingOnSomeone(b) then
-        local S=c.GetProperTarget(b)
-        if c.IsValidHero(S) and c.CanCastOnNonMagicImmune(S) and c.IsInRange(S,b,M+150) then
-            return BOT_ACTION_DESIRE_HIGH,S:GetExtrapolatedLocation(N)
+        if pick==nil and #en>=1 then pick=b end
+        if pick~=nil then
+            c.SetQueuePtToINT(b,true) b:ActionQueue_UseAbilityOnEntity(W,pick) return
         end
     end
-    return BOT_ACTION_DESIRE_NONE,nil
+    -- 5) E cone channel ONLY when safe: enemy heroes present, decent HP, not badly outnumbered.
+    if ready(E) and hp>0.5 and #en>=1 and #alliesNear(900)>=#en-1 then
+        local r=E:GetCastRange()+100
+        if c.IsInRange(target,b,r) then
+            c.SetQueuePtToINT(b,true)
+            b:ActionQueue_UseAbilityOnLocation(E,target:GetExtrapolatedLocation(E:GetCastPoint()))
+            return
+        end
+    end
+    -- 6) Fallback: cast Q on an enemy hero whenever castable (guarantees she uses spells).
+    if ready(Q) and c.IsInRange(target,b,Q:GetCastRange()+200) then
+        c.SetQueuePtToINT(b,true) b:ActionQueue_UseAbilityOnLocation(Q,target:GetLocation()) return
+    end
 end
 return a
