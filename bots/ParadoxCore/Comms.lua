@@ -4,6 +4,12 @@ local Sp=require(GetScriptDirectory().."/ParadoxCore/Speech")
 local C={}
 local requests={}   -- {loc=,time=,lane=,from=}
 local lastReq=0
+-- GetTeamMember takes a 1-based team index, NOT a playerID. Convert playerID -> index.
+local function HeroByPlayerID(pid)
+    local ids=GetTeamPlayers(GetTeam())
+    for i=1,#ids do if ids[i]==pid then return GetTeamMember(i) end end
+    return nil
+end
 function C.Prune()
     local now=DotaTime(); local keep={}
     for _,r in ipairs(requests) do if now-r.time<12 then keep[#keep+1]=r end end
@@ -27,7 +33,7 @@ function C.OnPlayerRequest(playerId,text)
     local t=string.lower(text or "")
     local isReq=string.find(t,"gank") or string.find(t,"ганг") or string.find(t,"help") or string.find(t,"помоги") or string.find(t,"来抓") or string.find(t,"ガンク")
     if not isReq then return end
-    local hero=GetTeamMember(playerId)
+    local hero=HeroByPlayerID(playerId)
     local loc=hero and hero:GetLocation() or nil
     local lane=nil
     for ln,words in pairs(LANE_WORDS) do for _,w in ipairs(words) do if string.find(t,w,1,true) then lane=ln end end end

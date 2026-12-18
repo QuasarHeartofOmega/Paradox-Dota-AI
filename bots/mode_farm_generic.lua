@@ -10,6 +10,7 @@ local d = require(GetScriptDirectory()..'/Customize/general')
 local e = GetBot()
 local f = {}
 local g = require(GetScriptDirectory()..'/FuncLib/func_utils')
+local ss = require(GetScriptDirectory()..'/FuncLib/systems/six_slots')
 
 -- КРИТИЧНО: Локальные переменные вместо глобальных для предотвращения утечек
 local farmLocation = nil
@@ -107,6 +108,14 @@ function GetDesire()
         return 0
     end
     
+    -- Шесть крупных предметов в основных слотах: фарм больше не нужен
+    if ss.IsSixSlotted(e) then
+        if IsDebug and DotaTime() > lastChatTime + 15 then
+            lastChatTime = DotaTime()
+            log('[FARM-SKIP] %s six-slotted, stop farming', e:GetUnitName())
+        end
+        return 0.0
+    end
     -- КРИТИЧНО: Проверка полного инвентаря
     if IsInventoryFull() and not HasItemsToBuy() then
         if IsDebug and DotaTime() > lastChatTime + 15 then
@@ -935,8 +944,10 @@ function Think()
         end
     end
     
-    log('[FARM-FALLBACK] %s t=%.0f prefCamp=%s laneCreeps=%d',
-        e:GetUnitName(), DotaTime(), tostring(preferredCamp ~= nil), #(laneCreeps or {}))
+    if IsDebug then
+        log('[FARM-FALLBACK] %s t=%.0f prefCamp=%s laneCreeps=%d',
+            e:GetUnitName(), DotaTime(), tostring(preferredCamp ~= nil), #(laneCreeps or {}))
+    end
     
     local closestLaneFront = nil
     local shortestDistance = 99999
@@ -972,7 +983,7 @@ end
 
 function f.IsUnitAroundLocation(location, radius)
     for i, player in pairs(GetTeamPlayers(GetOpposingTeam())) do
-        if IsHeroAlive(player) and i <= 3 then
+        if IsHeroAlive(player) then
             local lastSeen = GetHeroLastSeenInfo(player)
             if lastSeen ~= nil then
                 local info = lastSeen[1]

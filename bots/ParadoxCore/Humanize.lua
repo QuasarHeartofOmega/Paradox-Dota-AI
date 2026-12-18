@@ -10,7 +10,7 @@ local function S(bot)
 end
 local function ReactionDelay(bot)
     local hf = D.HumanFactor()
-    return 0.05 + 0.28 * hf + RandomFloat(0, 0.10) * hf
+    return 0.03 + 0.12 * hf + RandomFloat(0, 0.05) * hf
 end
 function H.GateAction(bot)
     if bot == nil then return true end

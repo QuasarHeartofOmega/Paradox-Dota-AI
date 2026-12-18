@@ -3,6 +3,12 @@ local Fu=require(GetScriptDirectory().."/FuncLib/func_utils")
 local Co={}
 local enabled={}
 local lastAdvice=0
+-- GetTeamMember takes a 1-based team index, NOT a playerID. Convert playerID -> index.
+local function HeroByPlayerID(pid)
+    local ids=GetTeamPlayers(GetTeam())
+    for i=1,#ids do if ids[i]==pid then return GetTeamMember(i) end end
+    return nil
+end
 function Co.Toggle(playerId)
     enabled[playerId]=not enabled[playerId]
     return enabled[playerId]
@@ -35,7 +41,7 @@ function Co.Think()
     lastAdvice=DotaTime()
     for pid,on in pairs(enabled) do
         if on then
-            local hero=GetTeamMember(pid)
+            local hero=HeroByPlayerID(pid)
             if hero and not hero:IsNull() and hero:IsAlive() then
                 local ok,msg=pcall(advice,hero)
                 if ok and msg then
