@@ -1,5 +1,5 @@
 -- mode_farm_generic.lua - ИСПРАВЛЕННАЯ ВЕРСИЯ
--- Добавлена проверка полного инвентаря и улучшена логика фарма
+-- Исправлены: фарм после 6 слотов, утечки памяти, логика принятия решений
 
 if GetBot():IsInvulnerable() or not GetBot():IsHero() or not string.find(GetBot():GetUnitName(),"hero") or GetBot():IsIllusion() then return end
 
@@ -10,40 +10,28 @@ local d = require(GetScriptDirectory()..'/Customize/general')
 local e = GetBot()
 local f = {}
 local g = require(GetScriptDirectory()..'/FuncLib/func_utils')
-local h = Vector(-7174.000000,-6671.00000,0.000000)
-local i = Vector(7023.000000,6450.000000,0.000000)
-local j = e:GetUnitName()
-local k = 0
-local l = nil
-local m = 0
-local n = {}
-local o = {}
-local p = 0
-local q = 0
-local r = 1
-local s = nil
-local t = {LANE_TOP, LANE_MID, LANE_BOT}
-local u = 0
-local v = 0
-local w = 0
-local x = 5.0
-local y = 0
-local z = 0
-local A = RandomInt(35,45)
-local B = RandomInt(24,34)
-local C = false
-local D = false
-local E = false
-local F = false
-local G = GetTeam()
-local H = false
-local I, J = g.Utils.NumHumanBotPlayersInTeam(GetOpposingTeam())
-local K, L = g.Utils.NumHumanBotPlayersInTeam(G)
-local M = 0
-local N = 1
-local O = 6
-local P = false
-local Q = -100
+
+-- КРИТИЧНО: Локальные переменные вместо глобальных для предотвращения утечек
+local farmLocation = nil
+local preferredCamp = nil
+local lastChatTime = 0
+local nearbyCreeps = {}
+local laneCreeps = {}
+local farmState = 0
+local lastStateChange = 0
+local farmCommitUntil = 1
+local isCore = false
+local isMid = false
+local isCarry = false
+local lastKillComparison = -100
+local team = GetTeam()
+local hasWarned = false
+local numHumanEnemies, numBotEnemies = g.Utils.NumHumanBotPlayersInTeam(GetOpposingTeam())
+local numHumanAllies, numBotAllies = g.Utils.NumHumanBotPlayersInTeam(team)
+local lastFullInventoryCheck = 0
+local fullInventoryCount = 6
+local maxFarmAttempts = 10
+local farmAttempts = 0
 
 -- НОВАЯ ФУНКЦИЯ: Проверка полного инвентаря
 local function IsInventoryFull()
@@ -76,6 +64,15 @@ local function CleanupGameStates()
     end
 end
 
+-- НОВАЯ ФУНКЦИЯ: Очистка локальных переменных
+local function CleanupLocalVars()
+    nearbyCreeps = {}
+    laneCreeps = {}
+    if preferredCamp then
+        preferredCamp = nil
+    end
+end
+
 local R = {
     [BOT_MODE_LANING] = 'mode_laning',
     [BOT_MODE_FARM] = 'mode_farming',
@@ -101,41 +98,42 @@ function f.GetModeLocaleKey(S)
     return R[S] or 'mode_other'
 end
 
-if e.farmLocation == nil then
-    e.farmLocation = e:GetLocation()
+if farmLocation == nil then
+    farmLocation = e:GetLocation()
 end
 
 function GetDesire()
-    if ShouldSkipBotThink(GetBot()) then
+    if ShouldSkipBotThink(e) then
         return 0
     end
     
-    -- НОВАЯ ПРОВЕРКА: Если инвентарь полон и нечего покупать, не фармить
+    -- КРИТИЧНО: Проверка полного инвентаря
     if IsInventoryFull() and not HasItemsToBuy() then
-        if IsDebug and DotaTime() > m + 15 then
-            m = DotaTime()
+        if IsDebug and DotaTime() > lastChatTime + 15 then
+            lastChatTime = DotaTime()
             log('[FARM-SKIP] %s inventory full, no items to buy', e:GetUnitName())
         end
         return 0.0
     end
     
+    -- Lone Druid bear special handling
     if e.isBear or string.find(e:GetUnitName(), 'lone_druid_bear') then
-        local T = e:HasModifier('modifier_item_ultimate_scepter_consumed') or e:FindItemSlot('item_ultimate_scepter') >= 0
-        if not T then
-            local a = require(GetScriptDirectory()..'/FuncLib/systems/utils')
-            local U = a.GetLoneDruid(e)
-            if U and U.hero and g.IsValidHero(U.hero) and U.hero:IsAlive() then
-                if U.hero:GetActiveMode() == BOT_MODE_FARM then
-                    return U.hero:GetActiveModeDesire() + 0.05
+        local hasScepter = e:HasModifier('modifier_item_ultimate_scepter_consumed') or e:FindItemSlot('item_ultimate_scepter') >= 0
+        if not hasScepter then
+            local utils = require(GetScriptDirectory()..'/FuncLib/systems/utils')
+            local loneDruid = utils.GetLoneDruid(e)
+            if loneDruid and loneDruid.hero and g.IsValidHero(loneDruid.hero) and loneDruid.hero:IsAlive() then
+                if loneDruid.hero:GetActiveMode() == BOT_MODE_FARM then
+                    return loneDruid.hero:GetActiveModeDesire() + 0.05
                 end
             end
         end
     end
     
-    local V, W = pcall(GetDesireHelper)
-    if not V then
+    local success, desire = pcall(GetDesireHelper)
+    if not success then
         if IsDebug then
-            log('[FARM-ERROR] %s %s', e:GetUnitName(), tostring(W))
+            log('[FARM-ERROR] %s %s', e:GetUnitName(), tostring(desire))
         end
         return BOT_MODE_DESIRE_VERYLOW
     end
@@ -143,63 +141,64 @@ function GetDesire()
     g.Utils['GameStates'] = g.Utils['GameStates'] or {}
     g.Utils['GameStates']['defendPings'] = g.Utils['GameStates']['defendPings'] or {pingedTime = GameTime()}
     
-    if W > 0.5 and GameTime() - g.Utils['GameStates']['defendPings'].pingedTime <= 5.0 and (e._lastDefIgnoreChat or 0) + 15 < DotaTime() then
+    if desire > 0.5 and GameTime() - g.Utils['GameStates']['defendPings'].pingedTime <= 5.0 and (e._lastDefIgnoreChat or 0) + 15 < DotaTime() then
         e._lastDefIgnoreChat = DotaTime()
-        local X = f.GetModeLocaleKey(e:GetActiveMode())
-        local Y = c.Get(X) or X
-        local Z = c.Get('say_not_defending')
-        if Z then
-            e:ActionImmediate_Chat(string.format(Z, Y), false)
+        local modeKey = f.GetModeLocaleKey(e:GetActiveMode())
+        local modeName = c.Get(modeKey) or modeKey
+        local message = c.Get('say_not_defending')
+        if message then
+            e:ActionImmediate_Chat(string.format(message, modeName), false)
         end
     end
     
-    if IsDebug and DotaTime() > 3*60 and DotaTime() > m + 10 then
-        m = DotaTime()
+    if IsDebug and DotaTime() > 3*60 and DotaTime() > lastChatTime + 10 then
+        lastChatTime = DotaTime()
         log('[FARM-DESIRE] %s t=%.0f raw=%.2f exit=%s mode=%s pos=%d prefCamp=%s invFull=%s',
-            e:GetUnitName(), DotaTime(), W, tostring(e._farmExitReason or 'normal'),
-            tostring(e:GetActiveMode()), g.GetPosition(e), tostring(l ~= nil), tostring(IsInventoryFull()))
+            e:GetUnitName(), DotaTime(), desire, tostring(e._farmExitReason or 'normal'),
+            tostring(e:GetActiveMode()), g.GetPosition(e), tostring(preferredCamp ~= nil),
+            tostring(IsInventoryFull()))
     end
     
-    if W > 0 and e:GetUnitName() ~= 'npc_dota_hero_huskar' then
-        W = W * RemapValClamped(g.GetHP(e), 0.3, 0.7, 0, 1)
+    if desire > 0 and e:GetUnitName() ~= 'npc_dota_hero_huskar' then
+        desire = desire * RemapValClamped(g.GetHP(e), 0.3, 0.7, 0, 1)
     end
     
-    if W > 0 and g.IsInTeamFight(e, 1200) then
-        W = W * 0.4
+    if desire > 0 and g.IsInTeamFight(e, 1200) then
+        desire = desire * 0.4
     end
     
-    if W > 0.3 then
-        local _ = math.max(
+    if desire > 0.3 then
+        local maxDefendDesire = math.max(
             GetDefendLaneDesire(LANE_TOP),
             GetDefendLaneDesire(LANE_MID),
             GetDefendLaneDesire(LANE_BOT)
         )
-        if _ > 0.55 then
-            W = W * RemapValClamped(_, 0.4, 0.8, 1, 0.3)
+        if maxDefendDesire > 0.55 then
+            desire = desire * RemapValClamped(maxDefendDesire, 0.4, 0.8, 1, 0.3)
         end
     end
     
-    local a0 = d.Push_Frequency or 1
-    if (I > 0 or K > 0) and a0 <= 1 then
-        a0 = 2
+    local pushFrequency = d.Push_Frequency or 1
+    if (numHumanEnemies > 0 or numHumanAllies > 0) and pushFrequency <= 1 then
+        pushFrequency = 2
     end
     
-    if a0 >= 3 then
-        W = W * 0.3
-    elseif a0 >= 2 then
-        W = W * 0.65
+    if pushFrequency >= 3 then
+        desire = desire * 0.3
+    elseif pushFrequency >= 2 then
+        desire = desire * 0.65
     end
     
-    if W > 0.15 then
+    if desire > 0.15 then
         e._farmCommitUntil = DotaTime() + 3.0
-        e._farmCommitFloor = W * 0.7
+        e._farmCommitFloor = desire * 0.7
     end
     
     if e._farmCommitUntil and DotaTime() <= e._farmCommitUntil then
-        W = math.max(W, e._farmCommitFloor or 0)
+        desire = math.max(desire, e._farmCommitFloor or 0)
     end
     
-    return W
+    return desire
 end
 
 function GetDesireHelper()
@@ -210,53 +209,52 @@ function GetDesireHelper()
         CleanupGameStates()
     end
     
-    if l == nil then
-        l = g.Site.GetClosestNeutralSpwan(e, n)
+    if preferredCamp == nil then
+        preferredCamp = g.Site.GetClosestNeutralSpwan(e, nearbyCreeps)
     end
     
-    if DotaTime() - Q > a.CachedVarsCleanTime then
+    if DotaTime() - lastStateChange > a.CachedVarsCleanTime then
         a.CleanupCachedVars()
-        Q = DotaTime()
+        lastStateChange = DotaTime()
     end
     
     g.Utils['GameStates'] = g.Utils['GameStates'] or {}
     g.Utils['GameStates']['defendPings'] = g.Utils['GameStates']['defendPings'] or {pingedTime = GameTime()}
     
-    local a1 = GameTime() - g.Utils['GameStates']['defendPings'].pingedTime <= 5.0
+    local recentDefendPing = GameTime() - g.Utils['GameStates']['defendPings'].pingedTime <= 5.0
     
-    if a1 then
-        local a2 = false
-        local a3 = GetTeam()
-        local a4 = {TOWER_TOP_2, TOWER_MID_2, TOWER_BOT_2, TOWER_TOP_3, TOWER_MID_3, TOWER_BOT_3}
+    if recentDefendPing then
+        local shouldDefend = false
+        local ourTeam = GetTeam()
+        local tier2And3Towers = {TOWER_TOP_2, TOWER_MID_2, TOWER_BOT_2, TOWER_TOP_3, TOWER_MID_3, TOWER_BOT_3}
         
-        for a5, a6 in pairs(a4) do
-            local a7 = GetTower(a3, a6)
-            if a7 ~= nil and a7:IsAlive() then
-                local a8 = g.GetEnemiesNearLoc(a7:GetLocation(), 1200)
-                if #a8 >= 2 then
-                    a2 = true
+        for _, towerType in pairs(tier2And3Towers) do
+            local tower = GetTower(ourTeam, towerType)
+            if tower ~= nil and tower:IsAlive() then
+                local enemiesNearTower = g.GetEnemiesNearLoc(tower:GetLocation(), 1200)
+                if #enemiesNearTower >= 2 then
+                    shouldDefend = true
                     break
                 end
             end
         end
         
-        if a2 then
+        if shouldDefend then
             e._farmExitReason = 'defend_ping'
             return BOT_MODE_DESIRE_VERYLOW
         end
     end
     
-    local a9 = GetAncient(GetTeam())
-    if g.Utils.CountEnemyHeroesOnHighGround(GetTeam()) >= 2 or (a9 and g.Utils.CountEnemyHeroesNear(a9:GetLocation(), 2500) >= 1) then
+    local ourAncient = GetAncient(GetTeam())
+    if g.Utils.CountEnemyHeroesOnHighGround(GetTeam()) >= 2 or (ourAncient and g.Utils.CountEnemyHeroesNear(ourAncient:GetLocation(), 2500) >= 1) then
         e._farmExitReason = 'enemies_on_hg'
         return BOT_MODE_DESIRE_NONE
     end
     
-    if not C then
-        C = true
-        D = g.GetPosition(e) == 3
-        E = g.GetPosition(e) == 2
-        F = g.GetPosition(e) == 1
+    if not isCore then
+        isCore = true
+        isMid = g.GetPosition(e) == 2
+        isCarry = g.GetPosition(e) == 1
     end
     
     if DotaTime() < 50 then
@@ -264,107 +262,98 @@ function GetDesireHelper()
         return 0.0
     end
     
-    local aa = math.max(
+    local maxDefendDesire = math.max(
         GetDefendLaneDesire(LANE_TOP),
         GetDefendLaneDesire(LANE_MID),
         GetDefendLaneDesire(LANE_BOT)
     )
     
-    if aa > 0.5 then
-        local ab, a5 = g.GetMostDefendLaneDesire()
-        local ac = GetLaneFrontLocation(GetTeam(), ab, 0)
-        local ad = g.GetAlliesNearLoc(ac, 2500)
+    if maxDefendDesire > 0.5 then
+        local defendLane, _ = g.GetMostDefendLaneDesire()
+        local laneFront = GetLaneFrontLocation(GetTeam(), defendLane, 0)
+        local alliesNearFront = g.GetAlliesNearLoc(laneFront, 2500)
         
-        if #ad >= 3 then
-            local ae = GetUnitToLocationDistance(e, ac)
-            local af = g.Item.GetItemCharges(e, 'item_tpscroll') >= 1
+        if #alliesNearFront >= 3 then
+            local distanceToFront = GetUnitToLocationDistance(e, laneFront)
+            local hasTP = g.Item.GetItemCharges(e, 'item_tpscroll') >= 1
             
-            if ae <= 3500 or af then
+            if distanceToFront <= 3500 or hasTP then
                 e._farmExitReason = 'serious_defend'
                 return BOT_MODE_DESIRE_VERYLOW
             end
         end
     end
     
-    local ag = g.CheckLoneDruid()
-    local ah = e:GetActiveMode()
-    local ai = e:GetActiveModeDesire()
-    local aj = e:IsAlive()
-    local ak = not e:HasModifier('modifier_arc_warden_tempest_double') and not g.IsMeepoClone(e)
-    local al = g.GetEnemiesNearLoc(e:GetLocation(), 1600)
-    local am = g.GetAlliesNearLoc(g.GetTormentorLocation(GetTeam()), 1600)
-    local an = g.GetAlliesNearLoc(g.GetCurrentRoshanLocation(), 1200)
-    local ao = g.IsRoshanAlive()
-    local ap, aq = g.GetInventoryNetworth()
-    local ar = ap - aq
-    local as = g.GetNumOfAliveHeroes(true)
-    local at = g.GetNumOfAliveHeroes(false)
+    local loneDruid = g.CheckLoneDruid()
+    local currentMode = e:GetActiveMode()
+    local currentDesire = e:GetActiveModeDesire()
+    local isAlive = e:IsAlive()
+    local isRealHero = not e:HasModifier('modifier_arc_warden_tempest_double') and not g.IsMeepoClone(e)
+    local enemiesNearby = g.GetEnemiesNearLoc(e:GetLocation(), 1600)
+    local alliesNearTormentor = g.GetAlliesNearLoc(g.GetTormentorLocation(GetTeam()), 1600)
+    local alliesNearRoshan = g.GetAlliesNearLoc(g.GetCurrentRoshanLocation(), 1200)
+    local roshanAlive = g.IsRoshanAlive()
+    local ourNetWorth, enemyNetWorth = g.GetInventoryNetworth()
+    local netWorthAdvantage = ourNetWorth - enemyNetWorth
+    local ourAliveHeroes = g.GetNumOfAliveHeroes(true)
+    local enemyAliveHeroes = g.GetNumOfAliveHeroes(false)
     
-    if not aj or g.IsInLaningPhase() or 
-       (g.IsDefending(e) and ai > BOT_MODE_DESIRE_MODERATE) or
-       (g.IsDoingRoshan(e) and ak) or
-       (g.IsDoingTormentor(e) and ak) or
+    if not isAlive or g.IsInLaningPhase() or 
+       (g.IsDefending(e) and currentDesire > BOT_MODE_DESIRE_MODERATE) or
+       (g.IsDoingRoshan(e) and isRealHero) or
+       (g.IsDoingTormentor(e) and isRealHero) or
        DotaTime() < 50 or
-       ((ah == BOT_MODE_SECRET_SHOP or ah == BOT_MODE_RUNE or 
-         ah == BOT_MODE_WARD or ah == BOT_MODE_RETREAT or 
-         ah == BOT_MODE_OUTPOST) and ai > 0) or
-       (#am >= 2 and e.tormentor_state == true) or
-       (#an >= 2 and ao and ak) or
-       (g.DoesTeamHaveAegis() and not g.IsEarlyGame() and at >= 4) or
+       ((currentMode == BOT_MODE_SECRET_SHOP or currentMode == BOT_MODE_RUNE or 
+         currentMode == BOT_MODE_WARD or currentMode == BOT_MODE_RETREAT or 
+         currentMode == BOT_MODE_OUTPOST) and currentDesire > 0) or
+       (#alliesNearTormentor >= 2 and e.tormentor_state == true) or
+       (#alliesNearRoshan >= 2 and roshanAlive and isRealHero) or
+       (g.DoesTeamHaveAegis() and not g.IsEarlyGame() and enemyAliveHeroes >= 4) or
        f.IsUnitAroundLocation(GetAncient(GetTeam()):GetLocation(), 3200) or
-       #al > 0 or
-       (as <= 1 and ar > 10000) then
+       #enemiesNearby > 0 or
+       (ourAliveHeroes <= 1 and netWorthAdvantage > 10000) then
         
         if DotaTime() > 10*60 and DotaTime() > (e._lastFarmEarlyLog or 0) + 15 then
             e._lastFarmEarlyLog = DotaTime()
             log(string.format('[FARM-EARLY] %s t=%.0f laning=%s defend=%s rosh=%s tor=%s enemies=%d ancient=%s aegis=%s nwAdv=%s alive=%dv%d',
                 e:GetUnitName(), DotaTime(),
                 tostring(g.IsInLaningPhase()),
-                tostring(g.IsDefending(e) and ai > BOT_MODE_DESIRE_MODERATE),
-                tostring(g.IsDoingRoshan(e) and ak),
-                tostring(g.IsDoingTormentor(e) and ak),
-                #al,
+                tostring(g.IsDefending(e) and currentDesire > BOT_MODE_DESIRE_MODERATE),
+                tostring(g.IsDoingRoshan(e) and isRealHero),
+                tostring(g.IsDoingTormentor(e) and isRealHero),
+                #enemiesNearby,
                 tostring(f.IsUnitAroundLocation(GetAncient(GetTeam()):GetLocation(), 3200)),
-                tostring(g.DoesTeamHaveAegis() and not g.IsEarlyGame() and at >= 4),
-                tostring(as <= 1 and ar > 10000),
-                at, as))
+                tostring(g.DoesTeamHaveAegis() and not g.IsEarlyGame() and enemyAliveHeroes >= 4),
+                tostring(ourAliveHeroes <= 1 and netWorthAdvantage > 10000),
+                enemyAliveHeroes, ourAliveHeroes))
         end
         
         e._farmExitReason = 'early_exit'
         return BOT_MODE_DESIRE_NONE
     end
     
-    if not aj then
+    if not isAlive then
         e._farmExitReason = 'dead'
         return BOT_MODE_DESIRE_NONE
     end
     
-    for au = 1, #GetTeamPlayers(GetTeam()) do
-        local av = GetTeamMember(au)
-        if e ~= av and g.IsValidHero(av) and g.IsInRange(e, av, 2000) and g.IsRetreating(av) then
-            local aw = g.GetHeroesTargetingUnit(al, av)
-            if #aw >= 2 or av:WasRecentlyDamagedByAnyHero(1.0) then
+    for i = 1, #GetTeamPlayers(GetTeam()) do
+        local ally = GetTeamMember(i)
+        if e ~= ally and g.IsValidHero(ally) and g.IsInRange(e, ally, 2000) and g.IsRetreating(ally) then
+            local enemiesTargetingAlly = g.GetHeroesTargetingUnit(enemiesNearby, ally)
+            if #enemiesTargetingAlly >= 2 or ally:WasRecentlyDamagedByAnyHero(1.0) then
                 e._farmExitReason = 'retreating_ally'
                 return BOT_MODE_DESIRE_NONE
             end
         end
     end
     
-    local ax = g.GetTeamFightLocation(e)
-    if ax ~= nil and GetUnitToLocationDistance(e, ax) < 2500 then
+    local teamFightLocation = g.GetTeamFightLocation(e)
+    if teamFightLocation ~= nil and GetUnitToLocationDistance(e, teamFightLocation) < 2500 then
         if e:GetLevel() >= 18 or not g.IsCore(e) then
             e._farmExitReason = 'teamfight_nearby'
             return BOT_MODE_DESIRE_NONE
         end
-    end
-    
-    local ay = g.GetNumOfAliveHeroes(true)
-    local az = g.GetNumOfAliveHeroes(false)
-    local aA = g.IsRoshanAlive()
-    local aB = g.GetAlliesNearLoc(g.GetCurrentRoshanLocation(), 1200)
-    
-    if s == nil then
-        s = GetTeamPlayers(GetTeam())
     end
     
     if f.IsUnitAroundLocation(GetAncient(GetTeam()):GetLocation(), 3000) then
@@ -372,28 +361,28 @@ function GetDesireHelper()
         return BOT_MODE_DESIRE_NONE
     end
     
-    k = math.floor(DotaTime()) % 60
+    local gameTimeMinute = math.floor(DotaTime()) % 60
     
     if not g.Role.IsCampRefreshDone() and g.Role.GetAvailableCampCount() < g.Role.GetCampCount() and 
-       (DotaTime() > 20 and k > 0 and k < 2) then
+       (DotaTime() > 20 and gameTimeMinute > 0 and gameTimeMinute < 2) then
         g.Role['availableCampTable'], g.Role['campCount'] = g.Site.RefreshCamp(e)
         g.Role['hasRefreshDone'] = true
     end
     
-    if g.Role.IsCampRefreshDone() and k > 52 then
+    if g.Role.IsCampRefreshDone() and gameTimeMinute > 52 then
         g.Role['hasRefreshDone'] = false
     end
     
-    n = g.Role['availableCampTable']
+    nearbyCreeps = g.Role['availableCampTable']
     
-    if aj and e:HasModifier('modifier_arc_warden_tempest_double') then
-        if aA then
-            for a5, aC in pairs(aB) do
-                if aC ~= e and g.IsValidHero(aC) and aC:GetUnitName() == 'npc_dota_hero_arc_warden' and g.IsDoingRoshan(aC) then
-                    local aD = aC:GetAttackTarget()
-                    if (g.IsRoshan(aD) and g.GetHP(aD) < 0.4) or ah == BOT_MODE_ITEM then
-                        if l == nil then
-                            l = g.Site.GetClosestNeutralSpwan(e, n)
+    if isAlive and e:HasModifier('modifier_arc_warden_tempest_double') then
+        if roshanAlive then
+            for _, ally in pairs(alliesNearRoshan) do
+                if ally ~= e and g.IsValidHero(ally) and ally:GetUnitName() == 'npc_dota_hero_arc_warden' and g.IsDoingRoshan(ally) then
+                    local attackTarget = ally:GetAttackTarget()
+                    if (g.IsRoshan(attackTarget) and g.GetHP(attackTarget) < 0.4) or currentMode == BOT_MODE_ITEM then
+                        if preferredCamp == nil then
+                            preferredCamp = g.Site.GetClosestNeutralSpwan(e, nearbyCreeps)
                         end
                         return RemapValClamped(g.GetHP(e), 0.2, 0.7, BOT_MODE_DESIRE_MODERATE, BOT_MODE_DESIRE_VERYHIGH)
                     end
@@ -402,14 +391,14 @@ function GetDesireHelper()
         end
     end
     
-    if aj and g.IsMeepoClone(e) then
-        if aA then
-            for a5, aC in pairs(aB) do
-                if aC ~= e and g.IsValidHero(aC) and not g.IsMeepoClone(aC) and aC:GetUnitName() == 'npc_dota_hero_meepo' and g.IsDoingRoshan(aC) then
-                    local aD = aC:GetAttackTarget()
-                    if (g.IsRoshan(aD) and g.GetHP(aD) < 0.25) or ah == BOT_MODE_ITEM then
-                        if l == nil then
-                            l = g.Site.GetClosestNeutralSpwan(e, n)
+    if isAlive and g.IsMeepoClone(e) then
+        if roshanAlive then
+            for _, ally in pairs(alliesNearRoshan) do
+                if ally ~= e and g.IsValidHero(ally) and not g.IsMeepoClone(ally) and ally:GetUnitName() == 'npc_dota_hero_meepo' and g.IsDoingRoshan(ally) then
+                    local attackTarget = ally:GetAttackTarget()
+                    if (g.IsRoshan(attackTarget) and g.GetHP(attackTarget) < 0.25) or currentMode == BOT_MODE_ITEM then
+                        if preferredCamp == nil then
+                            preferredCamp = g.Site.GetClosestNeutralSpwan(e, nearbyCreeps)
                         end
                         return RemapValClamped(g.GetHP(e), 0.2, 0.7, BOT_MODE_DESIRE_MODERATE, BOT_MODE_DESIRE_VERYHIGH)
                     end
@@ -418,17 +407,17 @@ function GetDesireHelper()
         end
     end
     
-    if g.DoesTeamHaveAegis() and not g.IsEarlyGame() and az >= 4 then
+    if g.DoesTeamHaveAegis() and not g.IsEarlyGame() and enemyAliveHeroes >= 4 then
         e._farmExitReason = 'aegis_push'
         return BOT_MODE_DESIRE_VERYLOW
     end
     
-    if DotaTime() > w + x then
-        w = DotaTime()
-        y = g.GetNumOfTeamTotalKills(false)
-        z = g.GetNumOfTeamTotalKills(true)
+    if DotaTime() > lastStateChange + 5.0 then
+        lastStateChange = DotaTime()
+        local ourKills = g.GetNumOfTeamTotalKills(false)
+        local enemyKills = g.GetNumOfTeamTotalKills(true)
         
-        if z > y + A and g.Role.NotSayRate() then
+        if enemyKills > ourKills + 35 and g.Role.NotSayRate() then
             g.Role['sayRate'] = true
             if RandomInt(1, 6) < 3 then
                 e:ActionImmediate_Chat(c.Get('say_will_lose'), true)
@@ -437,7 +426,7 @@ function GetDesireHelper()
             end
         end
         
-        if y > z + B and g.Role.NotSayRate() then
+        if ourKills > enemyKills + 24 and g.Role.NotSayRate() then
             g.Role['sayRate'] = true
             if RandomInt(1, 6) < 3 then
                 e:ActionImmediate_Chat(c.Get('say_will_win'), true)
@@ -447,55 +436,55 @@ function GetDesireHelper()
         end
     end
     
-    local aE = g.GetAllyCount(e, 1400)
-    if aE >= 4 or (e:GetLevel() >= 23 and aE >= 3) or GetRoshanDesire() > BOT_MODE_DESIRE_VERYHIGH then
-        local aF = e:GetNearbyNeutralCreeps(e:GetAttackRange())
-        if #aF == 0 then
-            v = DotaTime()
+    local allyCount = g.GetAllyCount(e, 1400)
+    if allyCount >= 4 or (e:GetLevel() >= 23 and allyCount >= 3) or GetRoshanDesire() > BOT_MODE_DESIRE_VERYHIGH then
+        local nearbyNeutrals = e:GetNearbyNeutralCreeps(e:GetAttackRange())
+        if #nearbyNeutrals == 0 then
+            lastStateChange = DotaTime()
         end
     end
     
-    local aG = g.IsItemAvailable('item_hand_of_midas')
-    if g.IsInAllyArea(e) and g.CanCastAbility(aG) then
-        if l == nil then
-            l = g.Site.GetClosestNeutralSpwan(e, n)
+    local midas = g.IsItemAvailable('item_hand_of_midas')
+    if g.IsInAllyArea(e) and g.CanCastAbility(midas) then
+        if preferredCamp == nil then
+            preferredCamp = g.Site.GetClosestNeutralSpwan(e, nearbyCreeps)
         end
         return RemapValClamped(g.GetHP(e), 0.2, 0.7, BOT_MODE_DESIRE_MODERATE, BOT_MODE_DESIRE_VERYHIGH)
     end
     
-    if g.IsDefending(e) and ai >= 0.75 then
-        local ab, aH = g.GetMostDefendLaneDesire()
-        local aI = GetLaneFrontLocation(GetTeam(), ab, -600)
-        local aJ = g.GetAlliesNearLoc(aI, 2200)
-        local aF = e:GetNearbyNeutralCreeps(Min(e:GetAttackRange(), 1600))
+    if g.IsDefending(e) and currentDesire >= 0.75 then
+        local defendLane, _ = g.GetMostDefendLaneDesire()
+        local laneFront = GetLaneFrontLocation(GetTeam(), defendLane, -600)
+        local alliesNearFront = g.GetAlliesNearLoc(laneFront, 2200)
+        local nearbyNeutrals = e:GetNearbyNeutralCreeps(Min(e:GetAttackRange(), 1600))
         
-        if #aF == 0 and #aJ >= 2 and (not F or e:GetLevel() >= 15 or g.IsLateGame()) then
-            v = DotaTime()
+        if #nearbyNeutrals == 0 and #alliesNearFront >= 2 and (not isCarry or e:GetLevel() >= 15 or g.IsLateGame()) then
+            lastStateChange = DotaTime()
         end
     end
     
-    if v > DotaTime() - 3.0 and not F and not E then
+    if lastStateChange > DotaTime() - 3.0 and not isCarry and not isMid then
         e._farmExitReason = 'team_activity'
         return BOT_MODE_DESIRE_VERYLOW
     end
     
-    local aK = 0
-    for au = 1, #GetTeamPlayers(GetTeam()) do
-        local av = GetTeamMember(au)
-        if av ~= nil and av ~= e and av:IsAlive() then
-            local S = av:GetActiveMode()
-            if S == BOT_MODE_PUSH_TOWER_TOP or S == BOT_MODE_PUSH_TOWER_MID or S == BOT_MODE_PUSH_TOWER_BOT then
-                aK = aK + 1
+    local pushingAllies = 0
+    for i = 1, #GetTeamPlayers(GetTeam()) do
+        local ally = GetTeamMember(i)
+        if ally ~= nil and ally ~= e and ally:IsAlive() then
+            local mode = ally:GetActiveMode()
+            if mode == BOT_MODE_PUSH_TOWER_TOP or mode == BOT_MODE_PUSH_TOWER_MID or mode == BOT_MODE_PUSH_TOWER_BOT then
+                pushingAllies = pushingAllies + 1
             end
         end
     end
     
-    if D and g.IsLateGame() then
+    if isMid and g.IsLateGame() then
         if e:GetActiveMode() == BOT_MODE_ASSEMBLE then
-            u = DotaTime()
+            lastStateChange = DotaTime()
         end
         
-        if DotaTime() - u < 5 then
+        if DotaTime() - lastStateChange < 5 then
             e._farmExitReason = 'assemble'
             return BOT_MODE_DESIRE_VERYLOW
         end
@@ -506,144 +495,144 @@ function GetDesireHelper()
         end
     end
     
-    if aK >= 4 then
+    if pushingAllies >= 4 then
         e._farmExitReason = '4_allies_pushing'
         return BOT_MODE_DESIRE_VERYLOW
     end
     
-    local aL = g.Site.IsTimeToFarm(e)
-    local aM = g.IsDefending(e)
-    local aN = e:GetArmor()
-    local aO = GetGameMode() ~= GAMEMODE_MO and aL and 
-               (not aM or ai < BOT_MODE_DESIRE_MODERATE) and
-               (e:GetUnitName() ~= 'npc_dota_hero_lone_druid_bear' or 
-                (e:HasScepter() and not g.IsValid(ag.hero)))
+    local isTimeToFarm = g.Site.IsTimeToFarm(e)
+    local isDefending = g.IsDefending(e)
+    local armor = e:GetArmor()
+    local shouldFarm = GetGameMode() ~= GAMEMODE_MO and isTimeToFarm and 
+                       (not isDefending or currentDesire < BOT_MODE_DESIRE_MODERATE) and
+                       (e:GetUnitName() ~= 'npc_dota_hero_lone_druid_bear' or 
+                        (e:HasScepter() and not g.IsValid(loneDruid.hero)))
     
-    if IsDebug and DotaTime() > 3*60 and not aO and DotaTime() > (e._lastFarmBlockLog or 0) + 10 then
+    if IsDebug and DotaTime() > 3*60 and not shouldFarm and DotaTime() > (e._lastFarmBlockLog or 0) + 10 then
         e._lastFarmBlockLog = DotaTime()
         log('[FARM-BLOCK] %s t=%.0f SKIPPED: isTimeToFarm=%s defending=%s armor=%.0f pos=%s',
-            e:GetUnitName(), DotaTime(), tostring(aL), tostring(aM), aN, tostring(g.GetPosition(e)))
+            e:GetUnitName(), DotaTime(), tostring(isTimeToFarm), tostring(isDefending), armor, tostring(g.GetPosition(e)))
     end
     
-    if aO then
-        if l == nil then
-            l = g.Site.GetClosestNeutralSpwan(e, n)
+    if shouldFarm then
+        if preferredCamp == nil then
+            preferredCamp = g.Site.GetClosestNeutralSpwan(e, nearbyCreeps)
         end
         
         if g.GetDistanceFromEnemyFountain(e) > 4000 then
-            o = e:GetNearbyLaneCreeps(1600, true)
-            if #o == 0 and g.IsInAllyArea(e) and f.IsNearLaneFront(e) then
-                o = e:GetNearbyLaneCreeps(1600, false)
+            laneCreeps = e:GetNearbyLaneCreeps(1600, true)
+            if #laneCreeps == 0 and g.IsInAllyArea(e) and f.IsNearLaneFront(e) then
+                laneCreeps = e:GetNearbyLaneCreeps(1600, false)
             end
         end
         
-        if #o > 0 then
-            local aP = g.GetEnemiesNearLoc(g.GetCenterOfUnits(o), 1600)
-            if #aP == 0 then
-                e.farmLocation = g.GetCenterOfUnits(o)
+        if #laneCreeps > 0 then
+            local enemiesNearCreeps = g.GetEnemiesNearLoc(g.GetCenterOfUnits(laneCreeps), 1600)
+            if #enemiesNearCreeps == 0 then
+                farmLocation = g.GetCenterOfUnits(laneCreeps)
                 return BOT_MODE_DESIRE_VERYHIGH
             end
         end
         
-        if #o == 0 then
-            local aQ = g.GetTeamFountain()
-            local aR = g.GetEnemyFountain()
-            local aS = nil
-            local aT = 0
+        if #laneCreeps == 0 then
+            local ourFountain = g.GetTeamFountain()
+            local enemyFountain = g.GetEnemyFountain()
+            local bestLane = nil
+            local bestScore = 0
             
-            for a5, aU in pairs({LANE_TOP, LANE_MID, LANE_BOT}) do
-                local aV = GetLaneFrontLocation(GetTeam(), aU, 0)
-                local aW = GetUnitToLocationDistance(e, aV)
-                local aX = g.GetDistance(aV, aQ)
-                local aY = g.GetDistance(aV, aR)
+            for _, lane in pairs({LANE_TOP, LANE_MID, LANE_BOT}) do
+                local laneFront = GetLaneFrontLocation(GetTeam(), lane, 0)
+                local distanceToFront = GetUnitToLocationDistance(e, laneFront)
+                local distanceFromOurFountain = g.GetDistance(laneFront, ourFountain)
+                local distanceFromEnemyFountain = g.GetDistance(laneFront, enemyFountain)
                 
-                if aX < aY and aW < 6000 then
-                    local a8 = g.GetLastSeenEnemiesNearLoc(aV, 1600)
-                    if #a8 == 0 then
-                        local aZ = (1/math.max(1, aW)) * (aY/math.max(1, aX))
-                        if aZ > aT then
-                            aT = aZ
-                            aS = aU
+                if distanceFromOurFountain < distanceFromEnemyFountain and distanceToFront < 6000 then
+                    local enemiesNearFront = g.GetLastSeenEnemiesNearLoc(laneFront, 1600)
+                    if #enemiesNearFront == 0 then
+                        local score = (1/math.max(1, distanceToFront)) * (distanceFromEnemyFountain/math.max(1, distanceToFront))
+                        if score > bestScore then
+                            bestScore = score
+                            bestLane = lane
                         end
                     end
                 end
             end
             
-            if aS ~= nil then
-                local a_ = GetLaneFrontLocation(GetTeam(), aS, 0)
-                if not IsLocationPassable(a_) then
-                    a_ = g.AdjustLocationWithOffsetTowardsFountain(a_, 200)
+            if bestLane ~= nil then
+                local laneFront = GetLaneFrontLocation(GetTeam(), bestLane, 0)
+                if not IsLocationPassable(laneFront) then
+                    laneFront = g.AdjustLocationWithOffsetTowardsFountain(laneFront, 200)
                 end
                 
-                if IsLocationPassable(a_) then
-                    e.farmLocation = a_
+                if IsLocationPassable(laneFront) then
+                    farmLocation = laneFront
                     return BOT_MODE_DESIRE_VERYHIGH
                 end
             end
         end
         
-        if #o == 0 then
-            if l == nil then
-                l = g.Site.GetClosestNeutralSpwan(e, n)
+        if #laneCreeps == 0 then
+            if preferredCamp == nil then
+                preferredCamp = g.Site.GetClosestNeutralSpwan(e, nearbyCreeps)
             end
             
             if IsDebug then
                 log('[FARM-CAMP] %s t=%.0f prefCamp=%s farmState=%d',
-                    e:GetUnitName(), DotaTime(), tostring(l ~= nil), p)
+                    e:GetUnitName(), DotaTime(), tostring(preferredCamp ~= nil), farmState)
             end
             
-            if l ~= nil then
+            if preferredCamp ~= nil then
                 if not g.Site.IsModeSuitableToFarm(e) then
-                    l = nil
-                    e._farmExitReason = 'mode_not_suitable_' .. tostring(ah)
+                    preferredCamp = nil
+                    e._farmExitReason = 'mode_not_suitable_' .. tostring(currentMode)
                     return BOT_MODE_DESIRE_VERYLOW
                 elseif e:GetHealth() <= 200 then
-                    l = nil
-                    v = DotaTime()
+                    preferredCamp = nil
+                    lastStateChange = DotaTime()
                     e._farmExitReason = 'low_hp'
                     return BOT_MODE_DESIRE_VERYLOW
-                elseif p == r then
+                elseif farmState == farmCommitUntil then
                     e._farmExitReason = 'farming_camp'
                     return BOT_MODE_DESIRE_ABSOLUTE
                 else
-                    e.farmLocation = l.cattr.location
+                    farmLocation = preferredCamp.cattr.location
                     e._farmExitReason = 'walk_to_camp'
                     return BOT_MODE_DESIRE_VERYHIGH
                 end
             end
         end
         
-        if l == nil then
-            l = g.Site.GetClosestNeutralSpwan(e, n)
-            if l ~= nil then
-                e.farmLocation = l.cattr.location
+        if preferredCamp == nil then
+            preferredCamp = g.Site.GetClosestNeutralSpwan(e, nearbyCreeps)
+            if preferredCamp ~= nil then
+                farmLocation = preferredCamp.cattr.location
             end
         end
         
         if not g.IsInLaningPhase() and g.IsCore(e) and DotaTime() > 5*60 then
-            if l == nil then
-                l = g.Site.GetClosestNeutralSpwan(e, n)
+            if preferredCamp == nil then
+                preferredCamp = g.Site.GetClosestNeutralSpwan(e, nearbyCreeps)
             end
-            if l ~= nil then
+            if preferredCamp ~= nil then
                 return BOT_MODE_DESIRE_VERYHIGH
             end
         end
         
         if not g.IsInLaningPhase() and (g.IsLateGame() or e:GetLevel() >= 18) then
-            if l == nil then
-                l = g.Site.GetClosestNeutralSpwan(e, n)
+            if preferredCamp == nil then
+                preferredCamp = g.Site.GetClosestNeutralSpwan(e, nearbyCreeps)
             end
-            if l ~= nil then
+            if preferredCamp ~= nil then
                 return BOT_MODE_DESIRE_LOW
             end
         end
         
-        if ai < 0.1 and DotaTime() > 5*60 then
-            if l ~= nil then
+        if currentDesire < 0.1 and DotaTime() > 5*60 then
+            if preferredCamp ~= nil then
                 return BOT_MODE_DESIRE_MODERATE
             end
-            o = e:GetNearbyLaneCreeps(1600, true)
-            if #o > 0 then
+            laneCreeps = e:GetNearbyLaneCreeps(1600, true)
+            if #laneCreeps > 0 then
                 return BOT_MODE_DESIRE_MODERATE
             end
         end
@@ -659,27 +648,34 @@ function OnStart()
 end
 
 function OnEnd()
-    l = nil
-    p = q
-    o = {}
+    -- КРИТИЧНО: Очистка всех локальных переменных
+    preferredCamp = nil
+    farmState = 0
+    laneCreeps = {}
+    nearbyCreeps = {}
     e._farmCommitKind = nil
     e._farmCommitAt = 0
     e:SetTarget(nil)
+    
+    -- Очистка кэша
+    CleanupLocalVars()
+    CleanupGameStates()
 end
 
-local b0 = 0
+local lastThinkLog = 0
 
 function Think()
     if IsDebug then
-        local b1 = DotaTime()
-        if b1 > b0 + 3 then
-            b0 = b1
-            local b2 = g.CanNotUseAction(e)
-            local b3 = e:GetNearbyLaneCreeps(1200, true)
-            local b4 = e:GetNearbyNeutralCreeps(900)
+        local currentTime = DotaTime()
+        if currentTime > lastThinkLog + 3 then
+            lastThinkLog = currentTime
+            local cannotAct = g.CanNotUseAction(e)
+            local nearbyLaneCreeps = e:GetNearbyLaneCreeps(1200, true)
+            local nearbyNeutrals = e:GetNearbyNeutralCreeps(900)
             log('[FARM-THINK] %s t=%.0f desire=%.2f canNotUse=%s farmState=%d prefCamp=%s laneCreeps=%d neutrals=%d invFull=%s',
-                e:GetUnitName(), b1, e:GetActiveModeDesire(), tostring(b2),
-                p, tostring(l ~= nil), #(b3 or {}), #(b4 or {}), tostring(IsInventoryFull()))
+                e:GetUnitName(), currentTime, e:GetActiveModeDesire(), tostring(cannotAct),
+                farmState, tostring(preferredCamp ~= nil), #(nearbyLaneCreeps or {}), #(nearbyNeutrals or {}),
+                tostring(IsInventoryFull()))
         end
     end
     
@@ -688,111 +684,111 @@ function Think()
     end
     
     if g.GetHP(e) < 0.35 and e:WasRecentlyDamagedByAnyHero(3.0) then
-        local b5 = g.GetTeamFountain()
-        e:Action_MoveToLocation(b5)
+        local fountain = g.GetTeamFountain()
+        e:Action_MoveToLocation(fountain)
         return
     end
     
-    local b6 = {}
-    for au = 1, #GetTeamPlayers(GetTeam()) do
-        local av = GetTeamMember(au)
-        if av ~= nil and av ~= e and av:IsAlive() then
-            local S = av:GetActiveMode()
-            if S == BOT_MODE_PUSH_TOWER_TOP or S == BOT_MODE_PUSH_TOWER_MID or S == BOT_MODE_PUSH_TOWER_BOT then
-                if GetUnitToUnitDistance(e, av) < 5000 then
-                    table.insert(b6, av)
+    local pushingAllies = {}
+    for i = 1, #GetTeamPlayers(GetTeam()) do
+        local ally = GetTeamMember(i)
+        if ally ~= nil and ally ~= e and ally:IsAlive() then
+            local mode = ally:GetActiveMode()
+            if mode == BOT_MODE_PUSH_TOWER_TOP or mode == BOT_MODE_PUSH_TOWER_MID or mode == BOT_MODE_PUSH_TOWER_BOT then
+                if GetUnitToUnitDistance(e, ally) < 5000 then
+                    table.insert(pushingAllies, ally)
                 end
             end
         end
     end
     
-    if #b6 >= 3 then
-        local b7 = g.GetCenterOfUnits(b6)
-        local b8 = math.max(e:GetAttackRange()/2, 150)
-        local b9 = g.AdjustLocationWithOffsetTowardsFountain(b7, b8)
-        e:Action_MoveToLocation(b9)
+    if #pushingAllies >= 3 then
+        local center = g.GetCenterOfUnits(pushingAllies)
+        local offset = math.max(e:GetAttackRange()/2, 150)
+        local adjustedCenter = g.AdjustLocationWithOffsetTowardsFountain(center, offset)
+        e:Action_MoveToLocation(adjustedCenter)
         return
     end
     
     if e.isBear or string.find(e:GetUnitName(), 'lone_druid_bear') then
-        local a = require(GetScriptDirectory()..'/FuncLib/systems/utils')
-        local U = a.GetLoneDruid(e)
-        if U and U.hero and g.IsValidHero(U.hero) then
-            local ba = U.hero:GetAttackTarget()
-            if g.IsValid(ba) and g.CanBeAttacked(ba) and GetUnitToUnitDistance(e, ba) < 1200 then
-                e:Action_AttackUnit(ba, true)
+        local utils = require(GetScriptDirectory()..'/FuncLib/systems/utils')
+        local loneDruid = utils.GetLoneDruid(e)
+        if loneDruid and loneDruid.hero and g.IsValidHero(loneDruid.hero) then
+            local heroTarget = loneDruid.hero:GetAttackTarget()
+            if g.IsValid(heroTarget) and g.CanBeAttacked(heroTarget) and GetUnitToUnitDistance(e, heroTarget) < 1200 then
+                e:Action_AttackUnit(heroTarget, true)
                 return
             end
-            local bb = GetUnitToUnitDistance(e, U.hero)
-            if bb > 500 then
-                e:Action_MoveToLocation(U.hero:GetLocation())
+            local distanceToHero = GetUnitToUnitDistance(e, loneDruid.hero)
+            if distanceToHero > 500 then
+                e:Action_MoveToLocation(loneDruid.hero:GetLocation())
                 return
             end
         end
     end
     
-    k = math.floor(DotaTime()) % 60
+    local gameTimeMinute = math.floor(DotaTime()) % 60
     
-    if l == nil and e.farmLocation and IsLocationPassable(e.farmLocation) and GetUnitToLocationDistance(e, e.farmLocation) > 1200 then
-        local bc = e:GetNearbyLaneCreeps(900, true)
-        local bd = e:GetNearbyNeutralCreeps(500)
-        if #bc == 0 and #bd == 0 then
-            e:Action_MoveToLocation(e.farmLocation)
+    if preferredCamp == nil and farmLocation and IsLocationPassable(farmLocation) and GetUnitToLocationDistance(e, farmLocation) > 1200 then
+        local nearbyLaneCreeps = e:GetNearbyLaneCreeps(900, true)
+        local nearbyNeutrals = e:GetNearbyNeutralCreeps(500)
+        if #nearbyLaneCreeps == 0 and #nearbyNeutrals == 0 then
+            e:Action_MoveToLocation(farmLocation)
             return
         end
     end
     
-    local be = 4.0
+    local commitDuration = 4.0
     e._farmCommitKind = e._farmCommitKind or nil
     e._farmCommitAt = e._farmCommitAt or 0
-    local bf = GameTime()
-    local bg = e._farmCommitKind ~= nil and bf - e._farmCommitAt < be
-    local bh = e:GetNearbyLaneCreeps(900, true)
-    local bi = true
+    local currentTime = GameTime()
+    local isCommitted = e._farmCommitKind ~= nil and currentTime - e._farmCommitAt < commitDuration
+    local nearbyLaneCreeps = e:GetNearbyLaneCreeps(900, true)
+    local preferLane = true
     
-    if l ~= nil and bh ~= nil and #bh > 0 then
-        local bj = l.cattr.location
-        local bk = GetUnitToLocationDistance(e, bj)
-        local bl = GetUnitToUnitDistance(e, bh[1])
-        bi = bl * 1.3 < bk
+    if preferredCamp ~= nil and nearbyLaneCreeps ~= nil and #nearbyLaneCreeps > 0 then
+        local campLocation = preferredCamp.cattr.location
+        local distanceToCamp = GetUnitToLocationDistance(e, campLocation)
+        local distanceToLane = GetUnitToUnitDistance(e, nearbyLaneCreeps[1])
+        preferLane = distanceToLane * 1.3 < distanceToCamp
     end
     
-    if bg and e._farmCommitKind == 'camp' then
-        bi = false
+    if isCommitted and e._farmCommitKind == 'camp' then
+        preferLane = false
     end
     
-    if bh ~= nil and #bh > 0 and p ~= r and bi then
+    if nearbyLaneCreeps ~= nil and #nearbyLaneCreeps > 0 and farmState ~= farmCommitUntil and preferLane then
         e._farmCommitKind = 'lane'
-        e._farmCommitAt = bf
+        e._farmCommitAt = currentTime
         
-        local bm = e:GetNearbyTowers(1600, true)
-        if g.IsValidBuilding(bm[1]) then
-            if bm[1]:GetAttackTarget() == e or e:WasRecentlyDamagedByTower(5.0) then
-                e:Action_MoveToLocation(g.VectorAway(e:GetLocation(), bm[1]:GetLocation(), 1600))
+        local nearbyTowers = e:GetNearbyTowers(1600, true)
+        if g.IsValidBuilding(nearbyTowers[1]) then
+            if nearbyTowers[1]:GetAttackTarget() == e or e:WasRecentlyDamagedByTower(5.0) then
+                e:Action_MoveToLocation(g.VectorAway(e:GetLocation(), nearbyTowers[1]:GetLocation(), 1600))
                 return
             end
         end
         
-        local bn = nil
-        local bo = math.huge
+        local weakestCreep = nil
+        local lowestHP = math.huge
         
-        for a5, bp in pairs(bh) do
-            if g.IsValid(bp) and g.CanBeAttacked(bp) and not g.IsRoshan(bp) and not g.IsTormentor(bp) then
-                local bq = bp:GetHealth()
-                if bq < bo then
-                    bn = bp
-                    bo = bq
+        for _, creep in pairs(nearbyLaneCreeps) do
+            if g.IsValid(creep) and g.CanBeAttacked(creep) and not g.IsRoshan(creep) and not g.IsTormentor(creep) then
+                local hp = creep:GetHealth()
+                if hp < lowestHP then
+                    lowestHP = hp
+                    weakestCreep = creep
                 end
             end
         end
         
-        if g.IsValid(bn) then
-            local br = e:GetAttackRange()
-            if GetUnitToUnitDistance(e, bn) > br then
-                e:Action_MoveToLocation(bn:GetLocation())
+        if g.IsValid(weakestCreep) then
+            local attackRange = e:GetAttackRange()
+            if GetUnitToUnitDistance(e, weakestCreep) > attackRange then
+                e:Action_MoveToLocation(weakestCreep:GetLocation())
                 return
             else
-                e:Action_AttackUnit(bn, false)
+                e:Action_AttackUnit(weakestCreep, false)
                 return
             end
         end
@@ -803,138 +799,136 @@ function Think()
     if GameTime() >= (e._farm_repick_at or 0) then
         e._farm_repick_at = GameTime() + 3.0
         
-        if l == nil then
-            l = g.Site.GetClosestNeutralSpwan(e, n)
+        if preferredCamp == nil then
+            preferredCamp = g.Site.GetClosestNeutralSpwan(e, nearbyCreeps)
         else
-            local bs = GetUnitToLocationDistance(e, l.cattr.location)
-            if bs > 1500 then
-                local bt = g.Site.GetClosestNeutralSpwan(e, g.Role['availableCampTable'])
-                if bt and bt ~= l then
-                    local bu = GetUnitToLocationDistance(e, bt.cattr.location)
-                    if bu + 1000 < bs and not g.Site.IsCampDangerous(e, bt) then
-                        l = bt
+            local distanceToCamp = GetUnitToLocationDistance(e, preferredCamp.cattr.location)
+            if distanceToCamp > 1500 then
+                local newCamp = g.Site.GetClosestNeutralSpwan(e, g.Role['availableCampTable'])
+                if newCamp and newCamp ~= preferredCamp then
+                    local distanceToNewCamp = GetUnitToLocationDistance(e, newCamp.cattr.location)
+                    if distanceToNewCamp + 1000 < distanceToCamp and not g.Site.IsCampDangerous(e, newCamp) then
+                        preferredCamp = newCamp
                     end
                 end
             end
         end
     end
     
-    if l == nil then
-        l = g.Site.GetClosestNeutralSpwan(e, n)
+    if preferredCamp == nil then
+        preferredCamp = g.Site.GetClosestNeutralSpwan(e, nearbyCreeps)
     end
     
-    if l ~= nil then
-        local bv = l.cattr.location
-        local bw = GetUnitToLocationDistance(e, bv)
-        local bx = e:GetNearbyLaneCreeps(1200, true)
+    if preferredCamp ~= nil then
+        local campLocation = preferredCamp.cattr.location
+        local distanceToCamp = GetUnitToLocationDistance(e, campLocation)
+        local nearbyLaneCreeps = e:GetNearbyLaneCreeps(1200, true)
         
-        if #bx > 0 then
-            local by = g.GetCenterOfUnits(bx)
-            local bz = GetUnitToLocationDistance(e, by)
-            local bA = g.GetEnemiesNearLoc(by, 1600)
-            local bB = GetUnitToLocationDistance(bx[1], g.GetEnemyFountain()) < GetUnitToLocationDistance(bx[1], g.GetTeamFountain())
+        if #nearbyLaneCreeps > 0 then
+            local laneCenter = g.GetCenterOfUnits(nearbyLaneCreeps)
+            local distanceToLane = GetUnitToLocationDistance(e, laneCenter)
+            local enemiesNearLane = g.GetEnemiesNearLoc(laneCenter, 1600)
+            local isLaneSafer = GetUnitToLocationDistance(nearbyLaneCreeps[1], g.GetEnemyFountain()) < GetUnitToLocationDistance(nearbyLaneCreeps[1], g.GetTeamFountain())
             
-            if #bA == 0 and bz < bw and not bB then
-                local bC = bx[1]
-                if g.IsValid(bC) and g.CanBeAttacked(bC) then
-                    if GetUnitToUnitDistance(e, bC) > e:GetAttackRange() then
-                        e:Action_MoveToLocation(bC:GetLocation())
+            if #enemiesNearLane == 0 and distanceToLane < distanceToCamp and not isLaneSafer then
+                local targetCreep = nearbyLaneCreeps[1]
+                if g.IsValid(targetCreep) and g.CanBeAttacked(targetCreep) then
+                    if GetUnitToUnitDistance(e, targetCreep) > e:GetAttackRange() then
+                        e:Action_MoveToLocation(targetCreep:GetLocation())
                     else
-                        e:Action_AttackUnit(bC, false)
+                        e:Action_AttackUnit(targetCreep, false)
                     end
                     return
                 end
             end
         end
         
-        local aF = e:GetNearbyCreeps(900, true)
-        local bD = g.GetAlliesNearLoc(bv, 800)
-        local bE = false
+        local nearbyCreeps = e:GetNearbyCreeps(900, true)
+        local alliesNearCamp = g.GetAlliesNearLoc(campLocation, 800)
+        local allyFarming = false
         
-        for a5, aC in pairs(bD) do
-            if aC ~= e and g.IsValidHero(aC) and not aC:IsIllusion() and g.IsFarming(aC) and g.IsAttacking(aC) then
-                bE = true
+        for _, ally in pairs(alliesNearCamp) do
+            if ally ~= e and g.IsValidHero(ally) and not ally:IsIllusion() and g.IsFarming(ally) and g.IsAttacking(ally) then
+                allyFarming = true
                 break
             end
         end
         
-        if bE and bw > 400 then
-            g.Role['availableCampTable'], l = g.Site.UpdateAvailableCamp(e, l, g.Role['availableCampTable'])
-            n = g.Role['availableCampTable']
-            l = g.Site.GetClosestNeutralSpwan(e, n)
+        if allyFarming and distanceToCamp > 400 then
+            g.Role['availableCampTable'], preferredCamp = g.Site.UpdateAvailableCamp(e, preferredCamp, g.Role['availableCampTable'])
+            nearbyCreeps = g.Role['availableCampTable']
+            preferredCamp = g.Site.GetClosestNeutralSpwan(e, nearbyCreeps)
         end
         
-        if l == nil then
-            -- skip
-        else
-            bv = l.cattr.location
-            bw = GetUnitToLocationDistance(e, bv)
-            aF = e:GetNearbyCreeps(900, true)
+        if preferredCamp ~= nil then
+            campLocation = preferredCamp.cattr.location
+            distanceToCamp = GetUnitToLocationDistance(e, campLocation)
+            nearbyCreeps = e:GetNearbyCreeps(900, true)
             
-            if (f.IsLocCanBeSeen(bv) and bw <= 600) or bw <= 250 then
-                local bF = false
-                for a5, bp in pairs(aF) do
-                    if g.IsValid(bp) and not g.IsRoshan(bp) and not g.IsTormentor(bp) then
-                        bF = true
+            if (f.IsLocCanBeSeen(campLocation) and distanceToCamp <= 600) or distanceToCamp <= 250 then
+                local hasCreeps = false
+                for _, creep in pairs(nearbyCreeps) do
+                    if g.IsValid(creep) and not g.IsRoshan(creep) and not g.IsTormentor(creep) then
+                        hasCreeps = true
                         break
                     end
                 end
                 
-                if not bF then
-                    g.Role['availableCampTable'], l = g.Site.UpdateAvailableCamp(e, l, g.Role['availableCampTable'])
-                    n = g.Role['availableCampTable']
-                    l = g.Site.GetClosestNeutralSpwan(e, n)
-                    p = q
+                if not hasCreeps then
+                    g.Role['availableCampTable'], preferredCamp = g.Site.UpdateAvailableCamp(e, preferredCamp, g.Role['availableCampTable'])
+                    nearbyCreeps = g.Role['availableCampTable']
+                    preferredCamp = g.Site.GetClosestNeutralSpwan(e, nearbyCreeps)
+                    farmState = 0
                 end
             end
             
-            if #aF > 0 then
-                local bn = nil
-                local bo = math.huge
-                local bG = nil
+            if #nearbyCreeps > 0 then
+                local targetCreep = nil
+                local lowestHP = math.huge
+                local ancientCreep = nil
                 
-                for a5, bp in pairs(aF) do
-                    if g.IsValid(bp) and g.CanBeAttacked(bp) and not g.IsRoshan(bp) and not g.IsTormentor(bp) then
-                        if not bp:IsAncientCreep() or (e:GetLevel() >= 10 and e:GetArmor() >= 6) then
-                            local bq = bp:GetHealth()
-                            if bq < bo then
-                                bn = bp
-                                bo = bq
+                for _, creep in pairs(nearbyCreeps) do
+                    if g.IsValid(creep) and g.CanBeAttacked(creep) and not g.IsRoshan(creep) and not g.IsTormentor(creep) then
+                        if not creep:IsAncientCreep() or (e:GetLevel() >= 10 and e:GetArmor() >= 6) then
+                            local hp = creep:GetHealth()
+                            if hp < lowestHP then
+                                lowestHP = hp
+                                targetCreep = creep
                             end
-                        elseif GetUnitToUnitDistance(e, bp) < 500 then
-                            bG = bp
+                        elseif GetUnitToUnitDistance(e, creep) < 500 then
+                            ancientCreep = creep
                         end
                     end
                 end
                 
-                local bH = bn or bG
+                local target = targetCreep or ancientCreep
                 
-                if g.IsValid(bH) then
-                    p = r
+                if g.IsValid(target) then
+                    farmState = farmCommitUntil
                     e._farmCommitKind = 'camp'
-                    e._farmCommitAt = bf
-                    e:SetTarget(bH)
-                    e:Action_AttackUnit(bH, false)
+                    e._farmCommitAt = currentTime
+                    e:SetTarget(target)
+                    e:Action_AttackUnit(target, false)
                     return
                 else
-                    if bw < 300 then
-                        p = q
+                    if distanceToCamp < 300 then
+                        farmState = 0
                         e._farmCommitKind = nil
-                        g.Role['availableCampTable'], l = g.Site.UpdateAvailableCamp(e, l, g.Role['availableCampTable'])
-                        n = g.Role['availableCampTable']
-                        l = g.Site.GetClosestNeutralSpwan(e, n)
+                        g.Role['availableCampTable'], preferredCamp = g.Site.UpdateAvailableCamp(e, preferredCamp, g.Role['availableCampTable'])
+                        nearbyCreeps = g.Role['availableCampTable']
+                        preferredCamp = g.Site.GetClosestNeutralSpwan(e, nearbyCreeps)
                     else
                         e._farmCommitKind = 'camp'
-                        e._farmCommitAt = bf
-                        e:Action_MoveToLocation(bv)
+                        e._farmCommitAt = currentTime
+                        e:Action_MoveToLocation(campLocation)
                         return
                     end
                 end
             else
-                if bw > 200 then
+                if distanceToCamp > 200 then
                     e._farmCommitKind = 'camp'
-                    e._farmCommitAt = bf
-                    e:Action_MoveToLocation(bv)
+                    e._farmCommitAt = currentTime
+                    e:Action_MoveToLocation(campLocation)
                     return
                 end
             end
@@ -942,45 +936,47 @@ function Think()
     end
     
     log('[FARM-FALLBACK] %s t=%.0f prefCamp=%s laneCreeps=%d',
-        e:GetUnitName(), DotaTime(), tostring(l ~= nil), #(o or {}))
+        e:GetUnitName(), DotaTime(), tostring(preferredCamp ~= nil), #(laneCreeps or {}))
     
-    local bI = 99999
-    local bJ = nil
+    local closestLaneFront = nil
+    local shortestDistance = 99999
     
-    for a5, aU in pairs({LANE_TOP, LANE_MID, LANE_BOT}) do
-        local aV = GetLaneFrontLocation(GetTeam(), aU, 0)
-        local bK = GetUnitToLocationDistance(e, aV)
-        if bK < bI then
-            bI = bK
-            bJ = aV
+    for _, lane in pairs({LANE_TOP, LANE_MID, LANE_BOT}) do
+        local laneFront = GetLaneFrontLocation(GetTeam(), lane, 0)
+        local distance = GetUnitToLocationDistance(e, laneFront)
+        if distance < shortestDistance then
+            shortestDistance = distance
+            closestLaneFront = laneFront
         end
     end
     
-    if bJ ~= nil then
-        e:Action_AttackMove(bJ)
+    if closestLaneFront ~= nil then
+        e:Action_AttackMove(closestLaneFront)
     else
-        e:Action_AttackMove((h + i) / 2)
+        local radiantFountain = Vector(-7174.000000,-6671.00000,0.000000)
+        local direFountain = Vector(7023.000000,6450.000000,0.000000)
+        e:Action_AttackMove((radiantFountain + direFountain) / 2)
     end
 end
 
 function f.IsNearLaneFront(e)
-    local bL = 1600
-    for a5, aU in pairs(t) do
-        local bM = GetLaneFrontLocation(GetTeam(), aU, 0)
-        if GetUnitToLocationDistance(e, bM) <= bL then
+    local threshold = 1600
+    for _, lane in pairs({LANE_TOP, LANE_MID, LANE_BOT}) do
+        local laneFront = GetLaneFrontLocation(GetTeam(), lane, 0)
+        if GetUnitToLocationDistance(e, laneFront) <= threshold then
             return true
         end
     end
     return false
 end
 
-function f.IsUnitAroundLocation(bN, bO)
-    for au, bP in pairs(GetTeamPlayers(GetOpposingTeam())) do
-        if IsHeroAlive(bP) and au <= 3 then
-            local bQ = GetHeroLastSeenInfo(bP)
-            if bQ ~= nil then
-                local bR = bQ[1]
-                if bR ~= nil and g.GetDistance(bN, bR.location) <= bO and bR.time_since_seen < 1.0 then
+function f.IsUnitAroundLocation(location, radius)
+    for i, player in pairs(GetTeamPlayers(GetOpposingTeam())) do
+        if IsHeroAlive(player) and i <= 3 then
+            local lastSeen = GetHeroLastSeenInfo(player)
+            if lastSeen ~= nil then
+                local info = lastSeen[1]
+                if info ~= nil and g.GetDistance(location, info.location) <= radius and info.time_since_seen < 1.0 then
                     return true
                 end
             end
@@ -989,24 +985,24 @@ function f.IsUnitAroundLocation(bN, bO)
     return false
 end
 
-function f.CouldBlade(e, bS)
-    local bT = g.IsItemAvailable("item_quelling_blade")
-    if bT == nil then
-        bT = g.IsItemAvailable("item_bfury")
+function f.CouldBlade(e, location)
+    local blade = g.IsItemAvailable("item_quelling_blade")
+    if blade == nil then
+        blade = g.IsItemAvailable("item_bfury")
     end
     
-    if bT ~= nil and bT:IsFullyCastable() then
-        local bU = e:GetNearbyTrees(380)
-        local bK = GetUnitToLocationDistance(e, bS)
-        local bV = g.Site.GetXUnitsTowardsLocation(e, bS, 32)
-        local bW = g.Site.GetXUnitsTowardsLocation(e, bS, bK - 32)
+    if blade ~= nil and blade:IsFullyCastable() then
+        local nearbyTrees = e:GetNearbyTrees(380)
+        local distance = GetUnitToLocationDistance(e, location)
+        local point1 = g.Site.GetXUnitsTowardsLocation(e, location, 32)
+        local point2 = g.Site.GetXUnitsTowardsLocation(e, location, distance - 32)
         
-        for a5, bX in pairs(bU) do
-            if bX ~= nil then
-                local bY = GetTreeLocation(bX)
-                local bZ = PointToLineDistance(bV, bW, bY)
-                if bZ ~= nil and bZ.within and bZ.distance <= 96 and g.GetLocationToLocationDistance(bY, bS) < bK then
-                    e:Action_UseAbilityOnTree(bT, bX)
+        for _, tree in pairs(nearbyTrees) do
+            if tree ~= nil then
+                local treeLocation = GetTreeLocation(tree)
+                local result = PointToLineDistance(point1, point2, treeLocation)
+                if result ~= nil and result.within and result.distance <= 96 and g.GetLocationToLocationDistance(treeLocation, location) < distance then
+                    e:Action_UseAbilityOnTree(blade, tree)
                     return true
                 end
             end
@@ -1016,47 +1012,48 @@ function f.CouldBlade(e, bS)
     return false
 end
 
-function f.CouldBlink(e, bS)
-    local b_ = 1199
-    local c0 = g.IsItemAvailable("item_blink")
+function f.CouldBlink(e, location)
+    local blinkRange = 1199
+    local blink = g.IsItemAvailable("item_blink")
+    local heroName = e:GetUnitName()
     
-    if j == "npc_dota_hero_antimage" then
-        c0 = e:GetAbilityByName("antimage_blink")
-        b_ = c0:GetSpecialValueInt('AbilityCastRange')
+    if heroName == "npc_dota_hero_antimage" then
+        blink = e:GetAbilityByName("antimage_blink")
+        blinkRange = blink:GetSpecialValueInt('AbilityCastRange')
     end
     
-    if j == "npc_dota_hero_queenofpain" then
-        c0 = e:GetAbilityByName("queenofpain_blink")
-        b_ = g.GetProperCastRange(false, e, c0:GetCastRange())
+    if heroName == "npc_dota_hero_queenofpain" then
+        blink = e:GetAbilityByName("queenofpain_blink")
+        blinkRange = g.GetProperCastRange(false, e, blink:GetCastRange())
     end
     
-    if c0 ~= nil and c0:IsFullyCastable() and g.IsRunning(e) then
-        local c1 = GetUnitToLocationDistance(e, bS)
-        local c2 = g.Site.GetXUnitsTowardsLocation(e, bS, b_)
+    if blink ~= nil and blink:IsFullyCastable() and g.IsRunning(e) then
+        local distance = GetUnitToLocationDistance(e, location)
+        local blinkLocation = g.Site.GetXUnitsTowardsLocation(e, location, blinkRange)
         
-        if c1 <= 600 then
+        if distance <= 600 then
             return false
-        elseif c1 < b_ + 1 then
-            if j == "npc_dota_hero_antimage" then
+        elseif distance < blinkRange + 1 then
+            if heroName == "npc_dota_hero_antimage" then
                 e:Action_ClearActions(true)
                 if not g.IsPTReady(e, ATTRIBUTE_INTELLECT) then
                     g.SetQueueSwitchPtToINT(e)
                 end
-                e:ActionQueue_UseAbilityOnLocation(c0, bS)
+                e:ActionQueue_UseAbilityOnLocation(blink, location)
                 return true
             end
-            e:Action_UseAbilityOnLocation(c0, bS)
+            e:Action_UseAbilityOnLocation(blink, location)
             return true
-        elseif IsLocationPassable(c2) then
-            if j == "npc_dota_hero_antimage" then
+        elseif IsLocationPassable(blinkLocation) then
+            if heroName == "npc_dota_hero_antimage" then
                 e:Action_ClearActions(true)
                 if not g.IsPTReady(e, ATTRIBUTE_INTELLECT) then
                     g.SetQueueSwitchPtToINT(e)
                 end
-                e:ActionQueue_UseAbilityOnLocation(c0, c2)
+                e:ActionQueue_UseAbilityOnLocation(blink, blinkLocation)
                 return true
             end
-            e:Action_UseAbilityOnLocation(c0, c2)
+            e:Action_UseAbilityOnLocation(blink, blinkLocation)
             return true
         end
     end
@@ -1064,15 +1061,15 @@ function f.CouldBlink(e, bS)
     return false
 end
 
-function f.IsLocCanBeSeen(bN)
-    if GetUnitToLocationDistance(GetBot(), bN) < 180 then
+function f.IsLocCanBeSeen(location)
+    if GetUnitToLocationDistance(e, location) < 180 then
         return true
     end
     
-    local c3 = bN + Vector(5, 0)
-    local c4 = bN + Vector(0, 10)
-    local c5 = bN + Vector(-15, 0)
-    local c6 = bN + Vector(0, -20)
+    local offset1 = location + Vector(5, 0)
+    local offset2 = location + Vector(0, 10)
+    local offset3 = location + Vector(-15, 0)
+    local offset4 = location + Vector(0, -20)
     
-    return IsLocationVisible(c6) and IsLocationVisible(c5) and IsLocationVisible(c3) and IsLocationVisible(c4) and IsRadiusVisible(bN, 10)
+    return IsLocationVisible(offset4) and IsLocationVisible(offset3) and IsLocationVisible(offset1) and IsLocationVisible(offset2) and IsRadiusVisible(location, 10)
 end
