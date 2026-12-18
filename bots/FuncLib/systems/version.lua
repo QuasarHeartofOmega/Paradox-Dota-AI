@@ -1,8 +1,9 @@
 local a = {}
 a.number = "0.1.0"
 a.recentChangeLogs = {
-    "Polnyj pere zapusk proekta. Versiya 0.1.0.",
-    "Chistaya arhitektura bez naslediya.",
-    "Optimizaciya yadra FuncLib."
+    "Полный перезапуск проекта. Версия 0.1.0.",
+    "Чистая архитектура без наследия старых скриптов.",
+    "Реализация базовых систем реалистичного поведения.",
+    "Оптимизация ядра FuncLib для стабильного FPS."
 }
 return a
